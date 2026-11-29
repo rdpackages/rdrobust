@@ -940,6 +940,11 @@ def rdrobust(y, x, c = None, fuzzy = None, deriv = None,
 
             beta_T_p_l = scalepar*math.factorial(deriv)*beta_p_l[:,1]
             beta_T_p_r = scalepar*math.factorial(deriv)*beta_p_r[:,1]
+
+            # Delta-method weights for VCE operate on unscaled residuals;
+            # scalepar**2 is applied once when forming V_tau_cl and V_tau_rb.
+            tau_Y_cl_raw = math.factorial(deriv)*beta_p[deriv,0]
+            s_Y = np.array([1/tau_T_cl , -(tau_Y_cl_raw/tau_T_cl**2)])
     else:
         ZWD_p_l  = crossprod(eZ_l*W_h_l,D_l)
         ZWD_p_r  = crossprod(eZ_r*W_h_r,D_r)
@@ -977,8 +982,9 @@ def rdrobust(y, x, c = None, fuzzy = None, deriv = None,
             s_T  = np.append(1,-gamma_p[:,1])
             sV_T = np.concatenate(([0, 1], -gamma_p[:,1]))
 
-            tau_Y_cl = np.matmul(scalepar*math.factorial(deriv)*s_Y.T,
+            tau_Y_cl_raw = np.matmul(math.factorial(deriv)*s_Y.T,
                         np.append(beta_p[deriv,0], beta_p[deriv,colsZ]).reshape(-1,1)).item()
+            tau_Y_cl = scalepar * tau_Y_cl_raw
 
             tau_T_cl = np.matmul(math.factorial(deriv)*s_T.T,
                         np.append(beta_p[deriv,1], beta_p[deriv,colsZ]).reshape(-1,1)).item()
@@ -1027,7 +1033,12 @@ def rdrobust(y, x, c = None, fuzzy = None, deriv = None,
             bias_l = np.dot(s_Y,B_F_l)
             bias_r = np.dot(s_Y,B_F_r)
           
-            s_Y = np.hstack([s_Y,-(1/tau_T_cl)*gamma_p[:,0] + (tau_Y_cl/tau_T_cl**2)*gamma_p[:,1]])
+            # Delta-method weights for VCE operate on unscaled residuals;
+            # scalepar**2 is applied once when forming V_tau_cl and V_tau_rb.
+            s_Y = np.hstack([
+                np.array([1/tau_T_cl , -(tau_Y_cl_raw/tau_T_cl**2)]),
+                -(1/tau_T_cl)*gamma_p[:,0] + (tau_Y_cl_raw/tau_T_cl**2)*gamma_p[:,1],
+            ])
  
     ####### Computing variance-covariance matrix.
 
