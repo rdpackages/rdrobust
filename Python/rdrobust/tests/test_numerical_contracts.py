@@ -77,3 +77,39 @@ def test_bin_edges_stay_attached_to_their_own_bin_when_a_side_has_holes():
         vb.rdplot_mean_bin,
         rtol=0, atol=1e-12,
     )
+
+
+def test_fuzzy_scalepar_scales_estimates_and_standard_errors_linearly():
+    rng = np.random.default_rng(2026)
+    n = 600
+    x = rng.uniform(-1, 1, n)
+    z = rng.normal(0, 1, n)
+    u = rng.normal(0, 1, n)
+    d = (0.2 + 0.6 * (x >= 0) + 0.3 * z + 0.4 * u + rng.normal(0, 0.2, n) > 0.5).astype(float)
+    y = 2 * d + 0.5 * x + 0.4 * z + u + rng.normal(0, 0.5, n)
+
+    for covs in (None, z):
+        base = rdrobust(y, x, fuzzy=d, covs=covs, h=0.4, b=0.6)
+        for s in (-1.0, 2.0):
+            scaled = rdrobust(y, x, fuzzy=d, covs=covs, h=0.4, b=0.6, scalepar=s)
+            direct = rdrobust(s * y, x, fuzzy=d, covs=covs, h=0.4, b=0.6, scalepar=1.0)
+            np.testing.assert_allclose(
+                scaled.coef.to_numpy(dtype=float),
+                s * base.coef.to_numpy(dtype=float),
+                rtol=1e-10, atol=1e-10,
+            )
+            np.testing.assert_allclose(
+                scaled.se.to_numpy(dtype=float),
+                abs(s) * base.se.to_numpy(dtype=float),
+                rtol=1e-10, atol=1e-10,
+            )
+            np.testing.assert_allclose(
+                scaled.se.to_numpy(dtype=float),
+                direct.se.to_numpy(dtype=float),
+                rtol=1e-10, atol=1e-10,
+            )
+            np.testing.assert_allclose(
+                scaled.pv.to_numpy(dtype=float),
+                direct.pv.to_numpy(dtype=float),
+                rtol=1e-10, atol=1e-10,
+            )
