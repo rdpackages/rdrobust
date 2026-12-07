@@ -2,7 +2,7 @@
 * RDROBUST STATA PACKAGE -- rdrobust_functions
 * Authors: Sebastian Calonico, Matias D. Cattaneo, Max H. Farrell, Rocio Titiunik
 ********************************************************************************
-*!version 11.1.1  2026-10-01
+*!version 11.1.2  2026-12-07
 
 version 16.0
 

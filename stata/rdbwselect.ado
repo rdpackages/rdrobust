@@ -2,7 +2,7 @@
 * RDROBUST STATA PACKAGE -- rdbwselect
 * Authors: Sebastian Calonico, Matias D. Cattaneo, Max H. Farrell, Rocio Titiunik
 ********************************************************************************
-*! version 11.1.1 01oct2026
+*! version 11.1.2 07dec2026
 
 capture program drop rdbwselect
 program define rdbwselect, eclass

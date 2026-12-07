@@ -1,5 +1,5 @@
 {smcl}
-{* *!version 11.1.1  2026-10-01}{...}
+{* *!version 11.1.2  2026-12-07}{...}
 {viewerjumpto "Syntax" "rdrobust##syntax"}{...}
 {viewerjumpto "Description" "rdrobust##description"}{...}
 {viewerjumpto "Options" "rdrobust##options"}{...}
