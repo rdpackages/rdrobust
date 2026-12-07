@@ -746,9 +746,13 @@ rdrobust = function(y, x, c = NULL, fuzzy = NULL, deriv = NULL,
        bias_l = t(s_Y)%*%B_F_l
   		 bias_r = t(s_Y)%*%B_F_r
   		 
-  		 beta_T_p_l = scalepar*factorial(deriv)*beta_p_l[,2]
-  		 beta_T_p_r = scalepar*factorial(deriv)*beta_p_r[,2]
-  		 
+       beta_T_p_l = scalepar*factorial(deriv)*beta_p_l[,2]
+       beta_T_p_r = scalepar*factorial(deriv)*beta_p_r[,2]
+
+       # Delta-method weights for VCE operate on unscaled residuals;
+       # scalepar^2 is applied once when forming V_tau_cl and V_tau_rb.
+       tau_Y_cl_raw = factorial(deriv)*beta_p[(deriv+1),1]
+       s_Y = c(1/tau_T_cl , -(tau_Y_cl_raw/tau_T_cl^2))
   }	
   } else {	
     ZWD_p_l  = crossprod(eZ_l*W_h_l,D_l)
@@ -792,7 +796,8 @@ rdrobust = function(y, x, c = NULL, fuzzy = NULL, deriv = NULL,
     } else {
       s_T  = c(1,    -gamma_p[,2])
       sV_T = c(0, 1, -gamma_p[,2])
-      tau_Y_cl = c(scalepar*factorial(deriv)*t(s_Y)%*%c(beta_p[(deriv+1),1], beta_p[(deriv+1),colsZ]))
+      tau_Y_cl_raw = c(factorial(deriv)*t(s_Y)%*%c(beta_p[(deriv+1),1], beta_p[(deriv+1),colsZ]))
+      tau_Y_cl = scalepar*tau_Y_cl_raw
       tau_Y_bc = c(scalepar*factorial(deriv)*t(s_Y)%*%c(beta_bc[(deriv+1),1],beta_bc[(deriv+1),colsZ]))
       tau_T_cl = c(         factorial(deriv)*t(s_T)%*%c(beta_p[(deriv+1),2], beta_p[(deriv+1),colsZ]))
       tau_T_bc = c(         factorial(deriv)*t(s_T)%*%c(beta_bc[(deriv+1),2],beta_bc[(deriv+1),colsZ]))
@@ -823,7 +828,9 @@ rdrobust = function(y, x, c = NULL, fuzzy = NULL, deriv = NULL,
       bias_l = t(s_Y)%*%B_F_l
       bias_r = t(s_Y)%*%B_F_r
 
-      s_Y = c(1/tau_T_cl , -(tau_Y_cl/tau_T_cl^2) , -(1/tau_T_cl)*gamma_p[,1] + (tau_Y_cl/tau_T_cl^2)*gamma_p[,2])
+      # Delta-method weights for VCE operate on unscaled residuals;
+      # scalepar^2 is applied once when forming V_tau_cl and V_tau_rb.
+      s_Y = c(1/tau_T_cl , -(tau_Y_cl_raw/tau_T_cl^2) , -(1/tau_T_cl)*gamma_p[,1] + (tau_Y_cl_raw/tau_T_cl^2)*gamma_p[,2])
     }
   }
 
