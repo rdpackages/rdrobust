@@ -929,6 +929,8 @@ masspoints_found = 0
 					B_F_r = tau_Y_cl_r-tau_Y_bc_r \ tau_T_cl_r-tau_T_bc_r					
 					bias_l = s_Y'*B_F_l
 					bias_r = s_Y'*B_F_r		
+					// Variance weights apply to unscaled residuals; scalepar^2 enters V_tau_cl and V_tau_rb.
+					s_Y = (1/tau_T_cl \ -(factorial(`deriv')*beta_p[(`deriv'+1),1]/tau_T_cl^2))
 		
 				
 				}	
@@ -979,7 +981,8 @@ masspoints_found = 0
 			if (dT>0) {
 					s_T  = 1 \ -gamma_p[,2]
 					sV_T = (0 \ 1 \ -gamma_p[,2] )
-					tau_Y_cl   = `scalepar'*factorial(`deriv')*s_Y'*vec((beta_p[  (`deriv'+1),1], beta_p[  (`deriv'+1),colsZ]))
+					tau_Y_cl_raw = factorial(`deriv')*s_Y'*vec((beta_p[  (`deriv'+1),1], beta_p[  (`deriv'+1),colsZ]))
+					tau_Y_cl   = `scalepar'*tau_Y_cl_raw
 					tau_Y_cl_l = `scalepar'*factorial(`deriv')*s_Y'*vec((beta_p_l[(`deriv'+1),1], beta_p_l[(`deriv'+1),colsZ]))
 					tau_Y_cl_r = `scalepar'*factorial(`deriv')*s_Y'*vec((beta_p_r[(`deriv'+1),1], beta_p_r[(`deriv'+1),colsZ]))
 			
@@ -1012,7 +1015,7 @@ masspoints_found = 0
 					bias_l = s_Y'*B_F_l
 					bias_r = s_Y'*B_F_r
 					
-					s_Y = (1/tau_T_cl \ -(tau_Y_cl/tau_T_cl^2) \ -(1/tau_T_cl)*gamma_p[,1] + (tau_Y_cl/tau_T_cl^2)*gamma_p[,2])
+					s_Y = (1/tau_T_cl \ -(tau_Y_cl_raw/tau_T_cl^2) \ -(1/tau_T_cl)*gamma_p[,1] + (tau_Y_cl_raw/tau_T_cl^2)*gamma_p[,2])
 			}
 		}
 			

@@ -11,6 +11,16 @@
   from 7.20 to 7.42; every order now gives 7.4175, as sorted data and the
   Python port do. Affects `rdrobust()` and `rdbwselect()` in R 4.0.0 to 4.1.1
   (R 3.0.0 stopped with an error in this configuration).
+- Fuzzy RD with `scalepar` different from 1: standard errors, confidence
+  intervals and p-values were wrong (R, Python, Stata). The delta-method
+  weights used the reduced-form estimate already multiplied by `scalepar`,
+  while the variance is multiplied by `scalepar^2` afterwards, so the
+  first-stage term was scaled twice. `scalepar = s` now gives the same
+  inference as multiplying the outcome by `s`: on a simulated fuzzy design
+  with `scalepar = -1` the robust standard error was 2.258 and is now 0.602.
+  Point estimates, sharp designs and all results with `scalepar = 1` are
+  unchanged. Present in all earlier versions. Reported and fixed in R and
+  Python by Chen-Yang Su (PR #30).
 
 ## October 1, 2026 update: R 4.1.1, Python 2.1.1, Stata 11.1.1
 
