@@ -86,18 +86,6 @@ program define rdplot, eclass
 
 	*****************************************
 
-	* M1: do all work in an isolated temp frame instead of preserve+keep.
-	* Only the touse=1 subset is copied (in-memory, no disk I/O), and the
-	* user's frame is restored even on error or Ctrl-Break via nobreak.
-	local _orig_frame `c(frame)'
-	tempname _work_frame
-	capture frame drop `_work_frame'
-	frame put * if `touse', into(`_work_frame')
-
-	nobreak {
-	cwf `_work_frame'
-	capture noisily {
-
 	******************** Set PRECision *********************
 	if ("`precision'"=="") local precision = "double"
 	else {
@@ -110,8 +98,6 @@ program define rdplot, eclass
 	local storage_type = "double"
 	if ("`precision'"=="single") local storage_type = "float"
 
-	sort `x', stable
-
 	*************************************************************
 	**** DROP MISSINGS ******************************************
 	*************************************************************
@@ -123,13 +109,19 @@ program define rdplot, eclass
 			di as text "Note: covs() is meant for plotting rdrobust estimates (local linear). With p>1, results may not be visually compatible with the binned means depicted due to the underlying assumptions used."
 		}
 	}
-	* Combine all missing-value drops into a single scan.
-	local drop_cond "mi(`y') | mi(`x')"
-	foreach z of local covs_list {
-		local drop_cond "`drop_cond' | mi(`z')"
-	}
-	if ("`weights'"!="") local drop_cond "`drop_cond' | mi(`weights') | `weights'<=0"
-	qui drop if `drop_cond'
+	* Mark the full analytic sample before copying it to the work frame.
+	markout `touse' `y' `x' `covs_list' `weights', strok
+	if ("`weights'"!="") qui replace `touse' = 0 if `weights' <= 0
+
+	local _orig_frame `c(frame)'
+	tempname _work_frame
+	capture frame drop `_work_frame'
+	frame put * if `touse', into(`_work_frame')
+
+	nobreak {
+	cwf `_work_frame'
+	capture noisily {
+	sort `x', stable
 		
 	**** CHECK colinearity ******************************************
 	local covs_drop_coll = 0	
@@ -912,20 +904,6 @@ if  ("`covs_eval'"=="mean" & "`covs'"!="") {
 ** PART 2: genvars=TRUE
 ****************************
 if ("`genvars'"!="") {
-	* The missing-value drops happened inside the work frame, which has since
-	* been dropped, so `touse' here is still the raw [if]/[in] sample. Two
-	* consequences, both fixed by narrowing it to the analytic sample with the
-	* same `drop_cond' the work frame used:
-	*   (a) genvars attached bin statistics to observations that never entered
-	*       the estimation (missing y, missing covs, non-positive weights);
-	*   (b) it CRASHED rc=3301 whenever such an observation had a valid x that
-	*       fell in a bin holding no retained observation -- select() returned
-	*       0 rows and the 1x10 assignment below failed. Verified on 3000 obs
-	*       with y missing in 1/150 and x in 151/260: 418 bins but only 417
-	*       non-empty, and row 50 (missing y, x=.304) mapped to the empty
-	*       bin 63.
-	qui replace `touse' = 0 if `drop_cond'
-
 	* ST-10: a second genvars run died with a bare rc=110 ("already defined").
 	* Name the collision instead. Deliberately NOT a blanket
 	* `capture drop rdplot_*': that would delete user variables that merely

@@ -18,17 +18,6 @@ program define rdbwselect, eclass
 	mata: _mtx = direxternal("*"); st_local("_mata_before", rows(_mtx) ? invtokens(_mtx') : "")
 	mata: mata drop _mtx
 
-	* M1: do all work in an isolated temp frame instead of preserve+keep.
-	* Only the touse=1 subset is copied (in-memory, no disk I/O), and the
-	* user's frame is restored even on error or Ctrl-Break via nobreak.
-	local _orig_frame `c(frame)'
-	tempname _work_frame
-	capture frame drop `_work_frame'
-	frame put * if `touse', into(`_work_frame')
-
-	nobreak {
-	cwf `_work_frame'
-	capture noisily {
 	tokenize "`anything'"
 	local y `1'
 	local x `2'
@@ -175,15 +164,18 @@ program define rdbwselect, eclass
 		local covs_list = r(varlist)
 		local ncovs: word count `covs_list'
 	}
-	* Combine all missing-value drops into a single scan.
-	local drop_cond "mi(`y') | mi(`x')"
-	if ("`fuzzy'"!="")   local drop_cond "`drop_cond' | mi(`fuzzyvar')"
-	if ("`cluster'"!="") local drop_cond "`drop_cond' | mi(`clustvar')"
-	foreach z of local covs_list {
-		local drop_cond "`drop_cond' | mi(`z')"
-	}
-	if ("`weights'"!="") local drop_cond "`drop_cond' | mi(`weights') | `weights'<=0"
-	qui drop if `drop_cond'
+	* Mark the full analytic sample before copying it to the work frame.
+	markout `touse' `y' `x' `covs_list' `fuzzyvar' `clustvar' `weights', strok
+	if ("`weights'"!="") qui replace `touse' = 0 if `weights' <= 0
+
+	local _orig_frame `c(frame)'
+	tempname _work_frame
+	capture frame drop `_work_frame'
+	frame put * if `touse', into(`_work_frame')
+
+	nobreak {
+	cwf `_work_frame'
+	capture noisily {
 
 	**** Convert string clustvar to numeric ************************
 	* vce(cluster var) traditionally accepts string/categorical clusters in

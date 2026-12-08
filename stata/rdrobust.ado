@@ -17,17 +17,6 @@ program define rdrobust, eclass
 	mata: _mtx = direxternal("*"); st_local("_mata_before", rows(_mtx) ? invtokens(_mtx') : "")
 	mata: mata drop _mtx
 
-	* M1: do all work in an isolated temp frame instead of preserve+keep.
-	* Only the touse=1 subset is copied (in-memory, no disk I/O), and the
-	* user's frame is restored even on error or Ctrl-Break via nobreak.
-	local _orig_frame `c(frame)'
-	tempname _work_frame
-	capture frame drop `_work_frame'
-	frame put * if `touse', into(`_work_frame')
-
-	nobreak {
-	cwf `_work_frame'
-	capture noisily {
 	tokenize "`anything'"
 	local y `1'
 	local x `2'
@@ -238,15 +227,18 @@ program define rdrobust, eclass
 		local covs_list = r(varlist)
 		local ncovs: word count `covs_list'
 	}
-	* Combine all missing-value drops into a single scan.
-	local drop_cond "mi(`y') | mi(`x')"
-	if ("`fuzzy'"!="")   local drop_cond "`drop_cond' | mi(`fuzzyvar')"
-	if ("`cluster'"!="") local drop_cond "`drop_cond' | mi(`clustvar')"
-	foreach z of local covs_list {
-		local drop_cond "`drop_cond' | mi(`z')"
-	}
-	if ("`weights'"!="") local drop_cond "`drop_cond' | mi(`weights') | `weights'<=0"
-	qui drop if `drop_cond'
+	* Mark the full analytic sample before copying it to the work frame.
+	markout `touse' `y' `x' `covs_list' `fuzzyvar' `clustvar' `weights', strok
+	if ("`weights'"!="") qui replace `touse' = 0 if `weights' <= 0
+
+	local _orig_frame `c(frame)'
+	tempname _work_frame
+	capture frame drop `_work_frame'
+	frame put * if `touse', into(`_work_frame')
+
+	nobreak {
+	cwf `_work_frame'
+	capture noisily {
 
 	**** Convert string clustvar to numeric ************************
 	* vce(cluster var) traditionally accepts string/categorical clusters in
@@ -1325,14 +1317,6 @@ masspoints_found = 0
 	}
 
 	ereturn clear
-
-	* ST-6: `touse' came from `marksample' and so marked the [if]/[in] sample
-	* ONLY. Every missing-value drop happens inside the work frame, so
-	* e(sample) claimed rows that never entered the estimation (verified 1390
-	* marked vs e(N)=1244). `drop_cond' is written over variables that exist
-	* in this frame too, and locals survive the frame switch, so re-apply the
-	* very same condition here. Same fix as rdhte.ado ST-8.
-	qui replace `touse' = 0 if `drop_cond'
 
 	ereturn post `bmat' `Vmat', esample(`touse')
 	
