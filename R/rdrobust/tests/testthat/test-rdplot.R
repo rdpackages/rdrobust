@@ -105,3 +105,10 @@ test_that("bin edges stay attached to their own bin when a side has holes", {
   expect_equal((vb$rdplot_min_bin + vb$rdplot_max_bin) / 2,
                vb$rdplot_mean_bin, tolerance = 1e-12)
 })
+
+test_that("rdplot with covariates supports one bin per side", {
+  fx <- make_rd_fixture(n = 800)
+  pl <- rdplot(y = fx$y, x = fx$x, covs = fx$Z, nbins = 1, hide = TRUE)
+  expected <- c(mean(fx$y[fx$x < 0]), mean(fx$y[fx$x >= 0]))
+  expect_equal(pl$vars_bins$rdplot_mean_y, expected)
+})

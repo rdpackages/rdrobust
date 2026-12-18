@@ -504,15 +504,6 @@ rdplot = function(y, x, c = 0, p = 4, nbins = NULL, binselect = "esmv", scale = 
 	rdplot_mean_y_r = as.vector(tapply(y_r, bin_x_r, mean))
 	rdplot_mean_x_r = as.vector(tapply(x_r, bin_x_r, mean))
 
-	if (!is.null(covs) & covs_eval=="mean") {
-	  covs_model_l = lm(y_l~ z_l + factor(bin_x_l))
-	  covs_model_r = lm(y_r~ z_r + factor(bin_x_r))
-	  yhatZ_l = predict(covs_model_l)
-	  yhatZ_r = predict(covs_model_r)
-	  rdplot_mean_y_l = as.vector(tapply(yhatZ_l, bin_x_l, mean))
-	  rdplot_mean_y_r = as.vector(tapply(yhatZ_r, bin_x_r, mean))
-	}
-	
 	t_ind_l = 1:J_star_l
 	t_ind_r = 1:J_star_r
 	rdplot_mean_bin_l = rowMeans(cbind(matrix(jumps_l[t_ind_l]),matrix(jumps_l[(t_ind_l+1)])))
