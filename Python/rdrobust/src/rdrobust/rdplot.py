@@ -729,23 +729,6 @@ def rdplot(y, x, c = 0, p = 4, nbins = None, binselect = "esmv", scale = None,
     rdplot_mean_y_r = rdplot_r['y_r'].values
     rdplot_mean_x_r = rdplot_r['x_r'].values
 
-    if covs is not None and covs_eval=="mean":
-        dummy_l = pd.get_dummies(data=bin_x_l, drop_first=True)
-        dummy_l = np.array(dummy_l).reshape(-1,ncol(dummy_l))
-        regressors_l = np.column_stack([np.ones(len(y_l)), z_l, dummy_l])
-        beta_l, *_   = np.linalg.lstsq(regressors_l, y_l, rcond=None)
-        yhatZ_l      = (regressors_l @ beta_l).reshape(-1)
-        aux_l  = pd.DataFrame({'bin_x_l':bin_x_l, 'yhatZ_l':yhatZ_l})
-        rdplot_mean_y_l  = aux_l.groupby('bin_x_l').agg({'yhatZ_l': 'mean'})['yhatZ_l'].values
-
-        dummy_r = pd.get_dummies(data=bin_x_r, drop_first=True)
-        dummy_r = np.array(dummy_r).reshape(-1,ncol(dummy_r))
-        regressors_r = np.column_stack([np.ones(len(y_r)), z_r, dummy_r])
-        beta_r, *_   = np.linalg.lstsq(regressors_r, y_r, rcond=None)
-        yhatZ_r      = (regressors_r @ beta_r).reshape(-1)
-        aux_r  = pd.DataFrame({'bin_x_r':bin_x_r, 'yhatZ_r':yhatZ_r})
-        rdplot_mean_y_r  = aux_r.groupby('bin_x_r').agg({'yhatZ_r': 'mean'})['yhatZ_r'].values
-
     t_ind_l = np.arange(J_star_l)
     t_ind_r = np.arange(J_star_r)
 

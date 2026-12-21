@@ -113,3 +113,19 @@ def test_fuzzy_scalepar_scales_estimates_and_standard_errors_linearly():
                 direct.pv.to_numpy(dtype=float),
                 rtol=1e-10, atol=1e-10,
             )
+
+
+def test_rdplot_covariates_with_one_bin_on_either_side():
+    rng = np.random.default_rng(22)
+    x = rng.uniform(-1, 1, 800)
+    z = rng.normal(size=(800, 2))
+    y = x + z[:, 0] + rng.normal(size=len(x))
+    ref = rdplot(y, x, covs=z, nbins=5, hide=True)
+    for bins in (1, [1, 5], [5, 1]):
+        adj = rdplot(y, x, covs=z, nbins=bins, hide=True)
+        raw = rdplot(y, x, nbins=bins, hide=True)
+        means = adj.vars_bins.rdplot_mean_y
+        np.testing.assert_allclose(means, raw.vars_bins.rdplot_mean_y)
+        np.testing.assert_allclose(adj.vars_poly, ref.vars_poly)
+        if bins == 1:
+            np.testing.assert_allclose(means, [y[x < 0].mean(), y[x >= 0].mean()])

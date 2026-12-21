@@ -112,3 +112,14 @@ test_that("rdplot with covariates supports one bin per side", {
   expected <- c(mean(fx$y[fx$x < 0]), mean(fx$y[fx$x >= 0]))
   expect_equal(pl$vars_bins$rdplot_mean_y, expected)
 })
+
+test_that("a single bin on either side preserves adjusted curves and bin means", {
+  fx <- make_rd_fixture(n = 800)
+  ref <- rdplot(fx$y, fx$x, covs = fx$Z, nbins = 5, hide = TRUE)
+  for (bins in list(c(1, 5), c(5, 1))) {
+    adj <- rdplot(fx$y, fx$x, covs = fx$Z, nbins = bins, hide = TRUE)
+    raw <- rdplot(fx$y, fx$x, nbins = bins, hide = TRUE)
+    expect_equal(adj$vars_bins$rdplot_mean_y, raw$vars_bins$rdplot_mean_y)
+    expect_equal(adj$vars_poly, ref$vars_poly)
+  }
+})
