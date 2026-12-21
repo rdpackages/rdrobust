@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- R and Python (PR #31): `rdplot` with covariates now handles one occupied
+  bin on either side. It uses observed bin means directly and keeps the
+  covariate adjustment for the polynomial curves. Thanks to soodoku for
+  the R fix and charlescoverdale for identifying the Python equivalent.
+- R, Python and Stata (PR #29): conventional HC1 and CR1 corrections now
+  count only observations and clusters with positive estimation weight on
+  each side, including in fuzzy first stages. A wider bias bandwidth could
+  previously reduce conventional standard errors. Robust bias-corrected
+  inference is unchanged. Thanks to Auxes1s for the R and Python fix.
+
 ## December 7, 2026 update: R 4.1.3, Python 2.1.2, Stata 11.1.2
 
 - Fuzzy RD with `scalepar` different from 1: standard errors, confidence

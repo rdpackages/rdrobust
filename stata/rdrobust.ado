@@ -780,15 +780,6 @@ masspoints_found = 0
 		w_h_l = rdrobust_kweight(X_l,`c',h_l,"`kernel'");	w_h_r = rdrobust_kweight(X_r,`c',h_r,"`kernel'")
 		w_b_l = rdrobust_kweight(X_l,`c',b_l,"`kernel'");	w_b_r = rdrobust_kweight(X_r,`c',b_r,"`kernel'")
 
-		// Few clusters can make inference unreliable or the covariance estimate
-		// rank deficient. The count alone does not establish that the scalar RD
-		// variance is unidentified. Nonpositive user weights were dropped earlier.
-		if ("`cluster'"!="" & st_local("warnings")=="") {
-			gh_l = rows(uniqrows(select(C_l, w_h_l:>0))); gh_r = rows(uniqrows(select(C_r, w_h_r:>0)))
-			if (min((gh_l, gh_r)) <= `p'+1) printf("{txt}Warning: only %g (left) and %g (right) clusters within the bandwidth. With p+1 = %g or fewer clusters on a side, cluster-robust inference may be unreliable and the estimated variance may be degenerate.\n", gh_l, gh_r, `p'+1)
-			else if (min((gh_l, gh_r)) < 10) printf("{txt}Warning: only %g (left) and %g (right) clusters within the bandwidth. Cluster-robust standard errors are unreliable with fewer than 10 clusters on a side.\n", gh_l, gh_r)
-		}
-		
 		if ("`weights'"!="") {
 			w_h_l = fw_l:*w_h_l;	w_h_r = fw_r:*w_h_r
 			w_b_l = fw_l:*w_b_l;	w_b_r = fw_r:*w_b_r			
@@ -798,6 +789,17 @@ masspoints_found = 0
 		ind_b_l = selectindex(w_b_l:> 0);		ind_b_r = selectindex(w_b_r:> 0)
 		N_h_l = length(ind_h_l);	N_b_l = length(ind_b_l)
 		N_h_r = length(ind_h_r);	N_b_r = length(ind_b_r)
+
+		// CR1 needs the cluster counts at h even with nowarnings.
+		gh_l = gh_r = 0
+		if ("`cluster'"!="") {
+			gh_l = rows(uniqrows(C_l[ind_h_l]))
+			gh_r = rows(uniqrows(C_r[ind_h_r]))
+		}
+		if ("`cluster'"!="" & st_local("warnings")=="") {
+			if (min((gh_l, gh_r)) <= `p'+1) printf("{txt}Warning: only %g (left) and %g (right) clusters within the bandwidth. With p+1 = %g or fewer clusters on a side, cluster-robust inference may be unreliable and the estimated variance may be degenerate.\n", gh_l, gh_r, `p'+1)
+			else if (min((gh_l, gh_r)) < 10) printf("{txt}Warning: only %g (left) and %g (right) clusters within the bandwidth. Cluster-robust standard errors are unreliable with fewer than 10 clusters on a side.\n", gh_l, gh_r)
+		}
 
 		if (rows(uniqrows(sort(X_l[ind_h_l],1))) < `p'+1 |
 		    rows(uniqrows(sort(X_r[ind_h_r],1))) < `p'+1 |
@@ -1043,8 +1045,8 @@ masspoints_found = 0
 			
 		}
 			
-		res_h_l = rdrobust_res(eX_l, eY_l, eT_l, eZ_l, predicts_p_l, hii_p_l, "`vce_select'", `nnmatch', edups_l, edupsid_l, `p'+1)
-		res_h_r = rdrobust_res(eX_r, eY_r, eT_r, eZ_r, predicts_p_r, hii_p_r, "`vce_select'", `nnmatch', edups_r, edupsid_r, `p'+1)
+		res_h_l = rdrobust_res(eX_l, eY_l, eT_l, eZ_l, predicts_p_l, hii_p_l, "`vce_select'", `nnmatch', edups_l, edupsid_l, `p'+1, N_h_l)
+		res_h_r = rdrobust_res(eX_r, eY_r, eT_r, eZ_r, predicts_p_r, hii_p_r, "`vce_select'", `nnmatch', edups_r, edupsid_r, `p'+1, N_h_r)
 		
 		if ("`vce_select'"=="nn") {
 				res_b_l = res_h_l;	res_b_r = res_h_r
@@ -1062,8 +1064,8 @@ masspoints_found = 0
 		sqrtRX_p_r = ("`cr_method'"=="crv2" | "`cr_method'"=="crv3") ? R_p_r:*sqrt(W_h_r) : J(0,0,.)
 		invG_p_l_c = ("`cr_method'"=="crv2" | "`cr_method'"=="crv3") ? invG_p_l : J(0,0,.)
 		invG_p_r_c = ("`cr_method'"=="crv2" | "`cr_method'"=="crv3") ? invG_p_r : J(0,0,.)
-		V_Y_cl_l = invG_p_l*rdrobust_vce(dT+dZ, s_Y, R_p_l:*W_h_l, res_h_l, eC_l, indC_l, invG_p_l_c, sqrtRX_p_l, "`cr_method'", 0)*invG_p_l
-		V_Y_cl_r = invG_p_r*rdrobust_vce(dT+dZ, s_Y, R_p_r:*W_h_r, res_h_r, eC_r, indC_r, invG_p_r_c, sqrtRX_p_r, "`cr_method'", 0)*invG_p_r
+		V_Y_cl_l = invG_p_l*rdrobust_vce(dT+dZ, s_Y, R_p_l:*W_h_l, res_h_l, eC_l, indC_l, invG_p_l_c, sqrtRX_p_l, "`cr_method'", 0, N_h_l, gh_l)*invG_p_l
+		V_Y_cl_r = invG_p_r*rdrobust_vce(dT+dZ, s_Y, R_p_r:*W_h_r, res_h_r, eC_r, indC_r, invG_p_r_c, sqrtRX_p_r, "`cr_method'", 0, N_h_r, gh_r)*invG_p_r
 		// V_bc (robust-bias variance): for CRV2/CRV3 with cluster, use decoupled
 		// helper (Q_q sandwich + q-regression cluster leverage). Otherwise CR1
 		// with k_override = q+1 to align df correction with the q-regression
@@ -1081,8 +1083,8 @@ masspoints_found = 0
 		se_tau_cl = sqrt(V_tau_cl);	se_tau_rb = sqrt(V_tau_rb)
 
 		if ("`fuzzy'"!="") {
-			V_T_cl_l = invG_p_l*rdrobust_vce(dT+dZ, sV_T, R_p_l:*W_h_l, res_h_l, eC_l, indC_l, invG_p_l_c, sqrtRX_p_l, "`cr_method'", 0)*invG_p_l
-			V_T_cl_r = invG_p_r*rdrobust_vce(dT+dZ, sV_T, R_p_r:*W_h_r, res_h_r, eC_r, indC_r, invG_p_r_c, sqrtRX_p_r, "`cr_method'", 0)*invG_p_r
+			V_T_cl_l = invG_p_l*rdrobust_vce(dT+dZ, sV_T, R_p_l:*W_h_l, res_h_l, eC_l, indC_l, invG_p_l_c, sqrtRX_p_l, "`cr_method'", 0, N_h_l, gh_l)*invG_p_l
+			V_T_cl_r = invG_p_r*rdrobust_vce(dT+dZ, sV_T, R_p_r:*W_h_r, res_h_r, eC_r, indC_r, invG_p_r_c, sqrtRX_p_r, "`cr_method'", 0, N_h_r, gh_r)*invG_p_r
 			if (("`cr_method'"=="crv2" | "`cr_method'"=="crv3") & "`cluster'"!="") {
 				V_T_bc_l = invG_p_l*rdrobust_vce_qq_cluster(Q_q_l, R_q_l, W_b_l, invG_q_l, res_b_l, eC_l, indC_l, dT+dZ, sV_T, "`cr_method'")*invG_p_l
 				V_T_bc_r = invG_p_r*rdrobust_vce_qq_cluster(Q_q_r, R_q_r, W_b_r, invG_q_r, res_b_r, eC_r, indC_r, dT+dZ, sV_T, "`cr_method'")*invG_p_r
@@ -1318,7 +1320,15 @@ masspoints_found = 0
 
 	ereturn clear
 
-	ereturn post `bmat' `Vmat', esample(`touse')
+	* Stata rejects a missing entry in e(V). Keep the point estimates
+	* and the separate robust results when conventional df are exhausted.
+	if missing(scalar(se_tau_cl)) & !missing(scalar(se_tau_rb)) {
+		ereturn post `bmat', esample(`touse')
+		if ("`warnings'"=="") di as text "Conventional variance undefined. Use e(se_tau_rb) for the robust standard error."
+	}
+	else {
+		ereturn post `bmat' `Vmat', esample(`touse')
+	}
 	
 	ereturn scalar N = `N'
 	ereturn scalar N_l = scalar(N_l)

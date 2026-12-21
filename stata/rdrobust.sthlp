@@ -168,6 +168,7 @@ Options are:{p_end}
 {p 8 12}{cmd:vce(hc3)} for heteroskedasticity-robust plug-in residuals variance estimator with {it:hc3} weights.{p_end}
 {p 8 12}{cmd:vce(cluster }{it:clustervar}{cmd:)} for cluster-robust plug-in residuals variance estimation with degrees-of-freedom weights; equivalent to {cmd:vce(cr1 }{it:clustervar}{cmd:)}.{p_end}
 {p 8 12}{cmd:vce(cr1 }{it:clustervar}{cmd:)} for cluster-robust plug-in residuals variance estimator with degrees-of-freedom correction ((n-1)/(n-k)*g/(g-1)).{p_end}
+{p 8 12}For conventional HC1 and CR1 inference, counts of observations and clusters use positive estimation weights on each side at bandwidth {it:h}. Observations used only for bias correction do not count.{p_end}
 {p 8 12}{cmd:vce(cr2 }{it:clustervar}{cmd:)} for the Bell-McCaffrey (2002) bias-reduced cluster-robust variance estimator (CRV2).{p_end}
 {p 8 12}{cmd:vce(cr3 }{it:clustervar}{cmd:)} for the Pustejovsky-Tipton (2018) cluster-robust variance estimator (CRV3), approximately unbiased with few clusters.{p_end}
 {p 8 12}The CR2/CR3 leverage correction applies to both the conventional and the robust bias-corrected standard errors, including when the point-estimation bandwidth h differs from the bias-correction bandwidth b; in that case the cluster leverage is computed from the bias (b) regression.{p_end}
@@ -282,7 +283,7 @@ Default is {cmd:level(95)}.{p_end}
 
 {p2col 5 20 24 2: Matrices}{p_end}
 {synopt:{cmd:e(b)}}1x3 coefficient vector with column names {cmd:Conventional} (tau_cl), {cmd:Bias-corrected} (tau_bc), and {cmd:Robust} (tau_bc){p_end}
-{synopt:{cmd:e(V)}}3x3 block-diagonal variance-covariance matrix for {cmd:e(b)}: {cmd:V[Conventional,Conventional]} = {cmd:V[Bias-corrected,Bias-corrected]} = se_tau_cl^2 and {cmd:V[Robust,Robust]} = se_tau_rb^2. The Bias-corrected pairing of tau_bc with the conventional SE is not a recommended inferential object (CCT 2014); use {cmd:_b[Robust]} and {cmd:_se[Robust]} for the RBC inference.{p_end}
+{synopt:{cmd:e(V)}}3x3 block-diagonal variance-covariance matrix for {cmd:e(b)} (omitted when conventional degrees of freedom are exhausted, in which case use {cmd:e(se_tau_rb)} for the robust standard error): {cmd:V[Conventional,Conventional]} = {cmd:V[Bias-corrected,Bias-corrected]} = se_tau_cl^2 and {cmd:V[Robust,Robust]} = se_tau_rb^2. The Bias-corrected pairing of tau_bc with the conventional SE is not a recommended inferential object (CCT 2014); use {cmd:_b[Robust]} and {cmd:_se[Robust]} for the RBC inference.{p_end}
 {synopt:{cmd:e(ci)}}3x2 confidence-interval matrix; rows {cmd:Conventional} / {cmd:Bias-corrected} / {cmd:Robust}, columns {cmd:ll} / {cmd:ul}{p_end}
 {synopt:{cmd:e(bws)}}2x2 bandwidth matrix; rows {cmd:h} / {cmd:b}, columns {cmd:left} / {cmd:right}. Mirrors {cmd:fit$bws} (R) and {cmd:fit.bws} (Python).{p_end}
 {synopt:{cmd:e(beta_Y_p_r)}}conventional p-order local-polynomial estimates to the right of the cutoff for the outcome variable{p_end}

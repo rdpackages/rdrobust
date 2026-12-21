@@ -8,9 +8,10 @@ version 16.0
 
 capture mata mata drop rdrobust_res()
 mata
-real matrix rdrobust_res(real matrix X, real matrix y, real matrix T, real matrix Z, real matrix m, real matrix hii, string vce, real scalar matches, dups, dupsid, real scalar d)
+real matrix rdrobust_res(real matrix X, real matrix y, real matrix T, real matrix Z, real matrix m, real matrix hii, string vce, real scalar matches, dups, dupsid, real scalar d, | real scalar n_df)
 {
 n = length(y)
+if (args()==11) n_df = n
 dT=dZ=0
 if (rows(T)>1) dT = 1
 if (rows(Z)>1) dZ = cols(Z)
@@ -52,7 +53,7 @@ if (vce=="nn") {
 }
 else if (vce=="hc0" | vce=="hc1" | vce=="hc2" | vce=="hc3") {
  	 if (vce=="hc0") w = 1
-	 if (vce=="hc1") w = sqrt(n/(n-d))
+	 if (vce=="hc1") w = n_df > d ? sqrt(n_df/(n_df-d)) : .
 	 if (vce=="hc2") w = sqrt(1:/(1:-hii))
 	 if (vce=="hc3") w =      1:/(1:-hii)
 	 res[,1] = w:*(y-m[,1])
@@ -277,7 +278,7 @@ end
 ****************************************************
 capture mata mata drop rdrobust_vce()
 mata
-real matrix rdrobust_vce(real scalar d, real matrix s, real matrix RX, real matrix res, real matrix C, real matrix ind, real matrix invG, real matrix sqrtRX, string scalar cr_method, real scalar k_override)
+real matrix rdrobust_vce(real scalar d, real matrix s, real matrix RX, real matrix res, real matrix C, real matrix ind, real matrix invG, real matrix sqrtRX, string scalar cr_method, real scalar k_override, | real scalar n_df, real scalar g_df)
 {
 	// k_override: when > 0, overrides the (n-1)/(n-k) df correction's k for
 	// CR1. Used when RX is a "score-like" matrix (e.g. Q_q) whose ncol is
@@ -294,7 +295,7 @@ real matrix rdrobust_vce(real scalar d, real matrix s, real matrix RX, real matr
 	// the CR2/CR3 branches; callers may pass empty matrices (J(0,0,.)) when
 	// not applicable. cr_method selects the cluster variant.
 
-	real scalar k, n, g, i, j, l
+	real scalar k, n, g, i, j, l, k_df
 	real matrix M
 	real scalar has_sqrtRX, has_invG
 	real matrix C_o, RX_o, res_o, sRX_o, info
@@ -311,6 +312,11 @@ real matrix rdrobust_vce(real scalar d, real matrix s, real matrix RX, real matr
 	n = length(C)
 
 	if (n <= 1) {
+		// quadcross omits missing rows. Preserve an undefined HC1 scale
+		// for a saturated fit instead of reporting zero variance.
+		if (args()>=11) {
+			if (n_df<=k & hasmissing(res)) return(J(k,k,.))
+		}
 		// non-cluster: residuals already carry HC weights (hc0/hc1/hc2/hc3)
 		if (d==0){
 			SS = res:^2
@@ -462,7 +468,13 @@ real matrix rdrobust_vce(real scalar d, real matrix s, real matrix RX, real matr
 	// ---- Default cluster path (CR1 with finite-sample df correction) ----
 	// k_df: which k enters the (n-1)/(n-k) correction. Defaults to cols(RX)
 	// unless caller passes a positive k_override.
-	w = ((n-1) / (n - (k_override > 0 ? k_override : k))) * (g / (g-1))
+	// The conventional score array can contain rows used only for bias
+	// correction. Use counts at h without dropping rows from the score loop.
+	if (args()<11) n_df = n
+	if (args()<12) g_df = g
+	k_df = k_override > 0 ? k_override : k
+	if (n_df <= k_df | g_df <= 1) return(J(k,k,.))
+	w = ((n_df-1)/(n_df-k_df)) * (g_df/(g_df-1))
 	if (d==0){
 		for (i=1; i<=g; i++) {
 			RX_g = panelsubmatrix(RX_o, i, info)
