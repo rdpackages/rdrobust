@@ -96,7 +96,10 @@ rdbwselect = function(y, x, c = NULL, fuzzy = NULL, deriv = NULL, p = NULL, q = 
       stop("`weights` must be non-negative; ",
            sum(weights[complete.cases(weights)] < 0),
            " negative value(s) found.", call. = FALSE)
-    na.ok <- na.ok & complete.cases(weights) & weights>=0
+    # Pilot bandwidths, support and NN ties must use the same rows as the fit.
+    na.ok <- na.ok & complete.cases(weights) & weights > 0
+    if (!any(na.ok))
+      stop("weights must include at least one positive value among complete observations", call. = FALSE)
   } 
   
   x = as.matrix(x[na.ok])
@@ -261,11 +264,6 @@ rdbwselect = function(y, x, c = NULL, fuzzy = NULL, deriv = NULL, p = NULL, q = 
     
     if (N<20){
       warning("Not enough observations to perform bandwidth calculations")
-      exit = 1
-    }
-
-    if (!is.null(weights) && sum(weights, na.rm = TRUE) <= 0) {
-      warning("weights must include at least one positive value")
       exit = 1
     }
 
