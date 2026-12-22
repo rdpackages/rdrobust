@@ -247,3 +247,29 @@ def test_rdbwselect_rejects_negative_weights(rd):
     w = np.ones(rd["n"]); w[:5] = -1
     with pytest.raises(ValueError, match="non-negative"):
         quiet(rdbwselect, rd["y"], rd["x"], weights=w)
+
+
+def test_nn_residuals_count_ties_in_the_observations_used():
+    # Two groups of three tied scores remain after zero-weight observations are
+    # dropped; the full sample had five at each score. With two matches, each
+    # residual is sqrt(2/3) times y minus the mean of the other two in its group.
+    from rdrobust.funs import rdrobust_res
+    X = np.array([0.0, 0, 0, 1, 1, 1])
+    y = np.array([1.0, 2, 6, 10, 20, 60])
+    others = np.array([4.0, 3.5, 1.5, 40, 35, 15])
+    full_dups = np.repeat(5, 6)
+    full_dupsid = np.array([1, 3, 5, 1, 3, 5])
+    res = rdrobust_res(X, y, None, None, 0, 0, "nn", 2, full_dups, full_dupsid, 2)
+    assert np.ravel(res) == pytest.approx(np.sqrt(2 / 3) * (y - others))
+
+
+def test_bandwidth_selection_with_zero_weight_ties():
+    # The bandwidth step uses the same residuals. With full-sample tie counts the
+    # search read past the end of the arrays (an IndexError without numba).
+    for seed in range(40):
+        rng = np.random.default_rng(seed)
+        x = np.round(rng.uniform(-1, 1, 500) / 0.05) * 0.05
+        y = x + 2 * x**2 + 0.5 * (x >= 0) + rng.normal(scale=0.5, size=500)
+        w = (rng.uniform(size=500) > 0.6).astype(float)
+        bws = quiet(rdbwselect, y, x, weights=w).bws.to_numpy()
+        assert np.all(np.isfinite(bws)) and np.all(bws > 0)

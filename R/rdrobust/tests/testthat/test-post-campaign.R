@@ -211,3 +211,20 @@ test_that("Review: rdbwselect validates nnmatch and weights like rdrobust", {
   expect_error(rdbwselect(fx$y, fx$x, weights = w), "non-negative")
   expect_no_error(suppressWarnings(rdbwselect(fx$y, fx$x, masspoints = "")))
 })
+
+test_that("nearest-neighbour variance ignores zero-weight observations with tied scores", {
+
+  for (seed in 1:5) {
+    set.seed(seed)
+    x <- round(runif(500, -1, 1) / 0.05) * 0.05
+    y <- x + 2 * x^2 + 0.5 * (x >= 0) + rnorm(500, sd = 0.5)
+    fuzzy <- as.numeric(runif(500) < ifelse(x >= 0, 0.8, 0.2))
+    w <- as.numeric(runif(500) > 0.6)
+    keep <- w > 0
+    weighted <- rdrobust(y, x, fuzzy = fuzzy, weights = w, h = 0.5, b = 0.7)
+    dropped <- rdrobust(y[keep], x[keep], fuzzy = fuzzy[keep], h = 0.5, b = 0.7)
+    expect_equal(weighted$coef, dropped$coef, tolerance = 1e-10)
+    expect_equal(weighted$se, dropped$se, tolerance = 1e-10)
+    expect_equal(weighted$se_T, dropped$se_T, tolerance = 1e-10)
+  }
+})

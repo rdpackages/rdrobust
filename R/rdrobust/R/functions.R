@@ -219,6 +219,12 @@ rdrobust_res = function(X, y, T, Z, m, hii, vce, matches, dups, dupsid, d,
   res = matrix(NA,n,1+dT+dZ)
 
   if (vce=="nn") {
+    # Count tied scores among the observations received here. The counts passed in
+    # come from the full sample, which also has any zero-weight observations that
+    # were dropped from X, and would make the search below step past the ties.
+    runs   = rle(as.vector(X))
+    dups   = rep(runs$lengths, runs$lengths)
+    dupsid = sequence(runs$lengths)
     nn_tol_eps = sqrt(.Machine$double.eps)
     for (pos in 1:n) {
       rpos = dups[pos] - dupsid[pos]

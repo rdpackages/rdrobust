@@ -693,8 +693,14 @@ def rdrobust_res(X, y, T, Z, m, hii, vce, matches, dups, dupsid, d,
                  if T is not None else np.zeros(n, dtype=np.float64))
         Z_arr = (np.ascontiguousarray(Z, dtype=np.float64).reshape(n, dZ)
                  if Z is not None else np.zeros((n, 0), dtype=np.float64))
-        dups_arr   = np.ascontiguousarray(dups,   dtype=np.int64).ravel()
-        dupsid_arr = np.ascontiguousarray(dupsid, dtype=np.int64).ravel()
+        # Count tied scores among the observations received here. The counts
+        # passed in come from the full sample, which also has any zero-weight
+        # observations that were dropped from X, and would make the search step
+        # past the ties.
+        starts     = np.flatnonzero(np.r_[True, X_arr[1:] != X_arr[:-1]])
+        lengths    = np.diff(np.r_[starts, n])
+        dups_arr   = np.repeat(lengths, lengths).astype(np.int64)
+        dupsid_arr = (np.arange(n) - np.repeat(starts, lengths) + 1).astype(np.int64)
         res = _nn_residuals_jit(X_arr, y_arr, T_arr, Z_arr,
                                 dups_arr, dupsid_arr,
                                 int(matches), int(dT), int(dZ), int(n))
