@@ -68,7 +68,9 @@ def rdbwselect(y, x, c = None, fuzzy = None, deriv = None, p = None, q = None,
     is the kernel function used to construct the local-polynomial estimator(s). Options are triangular (default option), epanechnikov and uniform.
     
     weights	
-    is the variable used for optional weighting of the estimation procedure. The unit-specific weights multiply the kernel function.
+    Nonnegative observation weights multiply the kernel weights.
+    Zero-weight observations are excluded before computing sample counts,
+    selecting bandwidths and fitting the model.
     
     bwselect	
     specifies the bandwidth selection procedure to be used. Options are:
@@ -419,7 +421,11 @@ def rdbwselect(y, x, c = None, fuzzy = None, deriv = None, p = None, q = None,
                 raise ValueError(
                     "`weights` must be non-negative; "
                     f"{int(np.sum(_wfin < 0))} negative value(s) found.")
-            na_ok = na_ok & complete_cases(weights) & (weights>=0).reshape(-1,)
+            # Use the same rows for pilot bandwidths, support, NN ties and the fit.
+            na_ok &= complete_cases(weights) & (weights[:, 0] > 0)
+            if not np.any(na_ok):
+                raise ValueError("weights must include at least one positive value "
+                                 "among complete observations")
         
         x = x[na_ok]
         y = y[na_ok]
@@ -489,6 +495,7 @@ def rdbwselect(y, x, c = None, fuzzy = None, deriv = None, p = None, q = None,
     
     M_l = N_l
     M_r = N_r
+    X_uniq_l = X_uniq_r = None
     
     # X_uniq_l/r and M_l/M_r are needed by both the masspoints inspection
     # branch AND the bwcheck branch. Hoist so bwcheck works even when
@@ -596,8 +603,7 @@ def rdbwselect(y, x, c = None, fuzzy = None, deriv = None, p = None, q = None,
         dups_l=dups_l, dups_r=dups_r, dupsid_l=dupsid_l, dupsid_r=dupsid_r,
         N_l=N_l, N_r=N_r, N=N, M_l=M_l, M_r=M_r,
         M=(M_l + M_r) if masspoints in ("check", "adjust") else N,
-        X_uniq_l=X_uniq_l if masspoints in ("check","adjust") else None,
-        X_uniq_r=X_uniq_r if masspoints in ("check","adjust") else None,
+        X_uniq_l=X_uniq_l, X_uniq_r=X_uniq_r,
         x_min=x_min, x_max=x_max, range_l=range_l, range_r=range_r, x_sd=x_sd,
         c=c, p=p, q=q, deriv=deriv, kernel=kernel, C_c=C_c, BWp=BWp,
         bwselect=bwselect, scaleregul=scaleregul, vce=vce, nnmatch=nnmatch,

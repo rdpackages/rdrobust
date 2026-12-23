@@ -75,7 +75,9 @@ def rdrobust(y, x, c = None, fuzzy = None, deriv = None,
     is the kernel function used to construct the local-polynomial estimator(s). Options are triangular (default option), epanechnikov and uniform.
     
     weights	
-    is the variable used for optional weighting of the estimation procedure. The unit-specific weights multiply the kernel function.
+    Nonnegative observation weights multiply the kernel weights.
+    Zero-weight observations are excluded before computing sample counts,
+    selecting bandwidths and fitting the model.
     
     bwselect	
     specifies the bandwidth selection procedure to be used. By default it computes both h and b, unless rho is specified, in which case it only computes h and sets b=h/rho.
@@ -477,7 +479,11 @@ def rdrobust(y, x, c = None, fuzzy = None, deriv = None,
             raise ValueError(
                 "`weights` must be non-negative; "
                 f"{int(np.sum(_wfin < 0))} negative value(s) found.")
-        na_ok = na_ok & complete_cases(weights) & (weights>=0).reshape(-1,)
+        # Use the same rows for pilot bandwidths, support, NN ties and the fit.
+        na_ok &= complete_cases(weights) & (weights[:, 0] > 0)
+        if not np.any(na_ok):
+            raise ValueError("weights must include at least one positive value "
+                             "among complete observations")
     
     x = x[na_ok]
     y = y[na_ok]
@@ -486,12 +492,6 @@ def rdrobust(y, x, c = None, fuzzy = None, deriv = None,
     if fuzzy is not None: fuzzy   = fuzzy[na_ok]
     if cluster is not None: cluster = cluster[na_ok]
     if weights is not None: weights = weights[na_ok]
-
-    # PY-11. All-zero weights give a design matrix of zeros, which used to
-    # reach the Cholesky factorization and surface as a LinAlgError
-    # (rdrobust.R:325-328 warns and stops instead).
-    if weights is not None and np.nansum(weights) <= 0:
-        raise Exception("weights must include at least one positive value")
 
     if masspoints is None: masspoints = False
 

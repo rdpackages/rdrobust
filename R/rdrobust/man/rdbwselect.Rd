@@ -39,7 +39,7 @@ For more details, and related Stata and R packages useful for analysis of RD des
   \item{covs_drop}{if TRUE, it checks for collinear additional covariates and drops them. Default is TRUE.}
     \item{ginv.tol}{tolerance used to invert matrices involving covariates when \code{covs_drop=TRUE}: directions with singular value below \code{ginv.tol} times the largest are discarded. Default is \code{1e-15}; smaller values can invert numerical noise.}
   \item{kernel}{is the kernel function used to construct the local-polynomial estimator(s). Options are \code{triangular} (default option), \code{epanechnikov} and \code{uniform}.}
-    \item{weights}{is the variable used for optional weighting of the estimation procedure. The unit-specific weights multiply the kernel function.}
+    \item{weights}{Nonnegative observation weights multiply the kernel weights. Zero-weight observations are excluded before computing sample counts, selecting bandwidths and fitting the model.}
 \item{bwselect}{specifies the bandwidth selection procedure to be used. Options are:
 
 \code{mserd} one common MSE-optimal bandwidth selector for the RD treatment effect estimator.

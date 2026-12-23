@@ -247,3 +247,75 @@ def test_rdbwselect_rejects_negative_weights(rd):
     w = np.ones(rd["n"]); w[:5] = -1
     with pytest.raises(ValueError, match="non-negative"):
         quiet(rdbwselect, rd["y"], rd["x"], weights=w)
+
+
+def test_nn_residuals_count_ties_in_the_observations_used():
+    # Two groups of three tied scores remain after zero-weight observations are
+    # dropped; the full sample had five at each score. With two matches, each
+    # residual is sqrt(2/3) times y minus the mean of the other two in its group.
+    from rdrobust.funs import rdrobust_res
+    X = np.array([0.0, 0, 0, 1, 1, 1])
+    y = np.array([1.0, 2, 6, 10, 20, 60])
+    others = np.array([4.0, 3.5, 1.5, 40, 35, 15])
+    full_dups = np.repeat(5, 6)
+    full_dupsid = np.array([1, 3, 5, 1, 3, 5])
+    res = rdrobust_res(X, y, None, None, 0, 0, "nn", 2, full_dups, full_dupsid, 2)
+    assert np.ravel(res) == pytest.approx(np.sqrt(2 / 3) * (y - others))
+
+
+def test_bandwidth_selection_with_zero_weight_ties():
+    # The bandwidth step uses the same residuals. With full-sample tie counts the
+    # search read past the end of the arrays (an IndexError without numba).
+    for seed in range(40):
+        rng = np.random.default_rng(seed)
+        x = np.round(rng.uniform(-1, 1, 500) / 0.05) * 0.05
+        y = x + 2 * x**2 + 0.5 * (x >= 0) + rng.normal(scale=0.5, size=500)
+        w = (rng.uniform(size=500) > 0.6).astype(float)
+        bws = quiet(rdbwselect, y, x, weights=w).bws.to_numpy()
+        assert np.all(np.isfinite(bws)) and np.all(bws > 0)
+
+
+
+def test_zero_weights_excluded_before_pilot_bandwidths_and_sample_counts():
+    rng = np.random.default_rng(0)
+    x = np.round(rng.uniform(-1, 1, 500) / 0.05) * 0.05
+    y = x + 2 * x**2 + 0.5 * (x >= 0) + rng.normal(scale=0.5, size=500)
+    w = (rng.uniform(size=500) > 0.6).astype(float)
+    keep = w > 0
+
+    for f, opts in [(rdrobust, {}), (rdbwselect, {"all": True})]:
+        fit = quiet(f, y, x, weights=w, **opts)
+        ref = quiet(f, y[keep], x[keep], **opts)
+        np.testing.assert_allclose(fit.bws, ref.bws, rtol=1e-10)
+        np.testing.assert_array_equal(fit.N, ref.N)
+        np.testing.assert_array_equal(fit.M, ref.M)
+        if f is rdrobust:
+            np.testing.assert_allclose(fit.coef, ref.coef, rtol=1e-10)
+            np.testing.assert_allclose(fit.se, ref.se, rtol=1e-10)
+
+
+@pytest.mark.parametrize("f", [rdrobust, rdbwselect])
+def test_positive_weights_preserved_after_subsetting_hc1(rd, f):
+    x, y = rd["x"], rd["y"]
+    w = np.where(np.abs(x) > 0.7, 0.0, 1.0 + x**2)
+    sub = np.arange(len(x)) % 5 != 0
+    keep = sub & (w > 0)
+    fit = quiet(f, y, x, weights=w, subset=sub, vce="hc1")
+    ref = quiet(f, y[keep], x[keep], weights=w[keep], vce="hc1")
+    np.testing.assert_allclose(fit.bws, ref.bws, rtol=1e-10)
+    np.testing.assert_array_equal(fit.M, ref.M)
+    with pytest.raises(ValueError, match="at least one positive"):
+        quiet(f, y, x, weights=w, subset=(w == 0))
+
+
+def test_bwcheck_uses_positive_weight_support_with_masspoints_off(rd):
+    x, y = rd["x"], rd["y"]
+    w = (np.abs(x) > 0.05).astype(float)
+    keep = w > 0
+    # Force the pilot to span at least a quarter of the original sample per side.
+    opts = dict(masspoints="off", bwcheck=len(x) // 4, vce="hc1")
+    fit = rdrobust(y, x, weights=w, **opts)
+    bw = rdbwselect(y, x, weights=w, **opts)
+    ref = rdbwselect(y[keep], x[keep], **opts)
+    np.testing.assert_allclose(bw.bws, ref.bws, rtol=1e-10)
+    np.testing.assert_allclose(bw.bws.to_numpy().ravel(), fit.bws.to_numpy().ravel(), rtol=1e-10)
