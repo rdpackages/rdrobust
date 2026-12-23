@@ -1,6 +1,17 @@
 # Changelog
 
-## Unreleased
+## December 22, 2026 update: R 4.1.5, Python 2.1.4
+
+- R and Python (PR #33): `rdrobust` and `rdbwselect` now exclude zero-weight
+  observations before counting observations and distinct scores, selecting
+  bandwidths and fitting the model. With tied scores, nearest-neighbor
+  inference could give incorrect standard errors in R or cause an indexing
+  error or unstable bandwidths in Python. Thanks to Auxes1s for the
+  reproduction and the fix to how the nearest-neighbor search counts ties.
+- Python: `rdbwselect` now uses the distinct scores needed by `bwcheck`
+  even with `masspoints="off"`.
+
+## December 21, 2026 update: R 4.1.4, Python 2.1.3, Stata 11.1.3
 
 - R and Python (PR #31): `rdplot` with covariates now handles one occupied
   bin on either side. It uses observed bin means directly and keeps the
@@ -11,6 +22,9 @@
   each side, including in fuzzy first stages. A wider bias bandwidth could
   previously reduce conventional standard errors. Robust bias-corrected
   inference is unchanged. Thanks to Auxes1s for the R and Python fix.
+- Stata: long covariate lists no longer trigger r(130) during sample
+  selection. The estimation sample and generated plot variables now use
+  the same complete cases as the fitted model.
 
 ## December 7, 2026 update: R 4.1.3, Python 2.1.2, Stata 11.1.2
 
