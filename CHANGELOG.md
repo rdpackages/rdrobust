@@ -1,5 +1,16 @@
 # Changelog
 
+## December 22, 2026 update: R 4.1.5, Python 2.1.4
+
+- R and Python (PR #33): `rdrobust` and `rdbwselect` now exclude zero-weight
+  observations before counting observations and distinct scores, selecting
+  bandwidths and fitting the model. With tied scores, nearest-neighbor
+  inference could give incorrect standard errors in R or cause an indexing
+  error or unstable bandwidths in Python. Thanks to Auxes1s for the
+  reproduction and the fix to how the nearest-neighbor search counts ties.
+- Python: `rdbwselect` now uses the distinct scores needed by `bwcheck`
+  even with `masspoints="off"`.
+
 ## December 21, 2026 update: R 4.1.4, Python 2.1.3, Stata 11.1.3
 
 - R and Python (PR #31): `rdplot` with covariates now handles one occupied
