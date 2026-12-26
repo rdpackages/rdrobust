@@ -1244,11 +1244,11 @@ def rdrobust_bw(Y, X, T, Z, C, W, c, o, nu, o_B, h_V, h_B, scale,
                               crv3=crv3, crv2=crv2, has_cluster=C is not None))
         aux = rdrobust_vce(dT+dZ, s, R_B*eW.reshape(-1,1), res_B, eC,
                            invG=invG_B_c, sqrtRX=sqrtRX_B, crv2=crv2, G=G_B_c)
-        V_B = np.matmul(np.matmul(invG_B,aux),invG_B)[-1,-1]
+        V_B = np.matmul(np.matmul(invG_B,aux),invG_B)[o+1,o+1]
         BWreg = 3*BConst**2*V_B
-    try: beta_aux = beta_B[-1,:]
-    except: beta_aux = beta_B[-1]
-    B =  np.sqrt(2*(o+1-nu))*BConst*np.dot(s,beta_aux)
+    # The leading bias uses the coefficient of order o+1. It is the last one
+    # only if o_B = o+1, that is, for the default q = p+1.
+    B =  np.sqrt(2*(o+1-nu))*BConst*np.dot(s,beta_B[o+1])
     V = (2*nu+1)*h_V**(2*nu+1)*V_V
     R = scale*(2*(o+1-nu))*BWreg
     rate = 1/(2*o+3)

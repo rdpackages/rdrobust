@@ -2,6 +2,7 @@ import contextlib
 import io
 
 import numpy as np
+import pytest
 
 from rdrobust import rdbwselect, rdplot, rdrobust
 from rdrobust.datasets import rdrobust_RDsenate
@@ -129,3 +130,22 @@ def test_rdplot_covariates_with_one_bin_on_either_side():
         np.testing.assert_allclose(adj.vars_poly, ref.vars_poly)
         if bins == 1:
             np.testing.assert_allclose(means, [y[x < 0].mean(), y[x >= 0].mean()])
+
+
+@pytest.mark.parametrize(
+    "p, q, expected",
+    [
+        (1, 3, [11.4172968, 11.4172968, 36.6528642, 36.6528642]),
+        (2, 4, [13.6639328, 13.6639328, 39.9175881, 39.9175881]),
+    ],
+)
+def test_bandwidths_with_higher_order_bias_match_r(p, q, expected):
+    y, x, _ = senate_covariate_data()
+    for stdvars in (True, False):
+        for unit in (1, 10):
+            result = rdbwselect(y, x * unit, p=p, q=q, stdvars=stdvars)
+            np.testing.assert_allclose(
+                result.bws.loc["mserd"].to_numpy(dtype=float) / unit,
+                np.array(expected),
+                rtol=1e-7,
+            )
