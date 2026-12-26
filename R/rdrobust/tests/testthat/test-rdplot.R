@@ -123,3 +123,15 @@ test_that("a single bin on either side preserves adjusted curves and bin means",
     expect_equal(adj$vars_poly, ref$vars_poly)
   }
 })
+
+test_that("evenly spaced bins keep the largest score in the last bin", {
+  ## In floating point, 6 * (0.9 / 6) is smaller than 0.9.
+  x <- c(-50:-1, 0:45) / 50
+  for (nbins in c(3, 5, 6, 10, 12, 20)) {
+    pl <- rdplot(y = x + x^2, x = x, nbins = nbins, hide = TRUE)
+    vb <- pl$vars_bins
+    expect_false(anyNA(vb$rdplot_mean_bin))
+    expect_equal(max(vb$rdplot_max_bin), 0.9)
+    expect_equal(nrow(vb), 2 * nbins)
+  }
+})
