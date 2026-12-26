@@ -7,7 +7,7 @@ import warnings
 import numpy as np
 import pytest
 
-from rdrobust import rdbwselect, rdrobust
+from rdrobust import rdbwselect, rdplot, rdrobust
 
 
 def quiet(f, *a, **k):
@@ -319,3 +319,14 @@ def test_bwcheck_uses_positive_weight_support_with_masspoints_off(rd):
     ref = rdbwselect(y[keep], x[keep], **opts)
     np.testing.assert_allclose(bw.bws, ref.bws, rtol=1e-10)
     np.testing.assert_allclose(bw.bws.to_numpy().ravel(), fit.bws.to_numpy().ravel(), rtol=1e-10)
+
+
+def test_rdplot_bin_length_includes_empty_bins():
+    # Four of the ten left bins are empty.
+    x = np.concatenate(
+        (np.linspace(-1, -0.61, 40), np.linspace(-0.19, -0.01, 20), np.linspace(0, 2, 81))
+    )
+    result = quiet(rdplot, x + x**2, x, nbins=[10, 4], hide=True)
+    assert len(result.vars_bins) == 10
+    np.testing.assert_allclose(result.bin_avg, [0.1, 0.5])
+    np.testing.assert_allclose(result.bin_med, [0.1, 0.5])
