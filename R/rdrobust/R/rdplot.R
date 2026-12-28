@@ -480,17 +480,22 @@ rdplot = function(y, x, c = 0, p = 4, nbins = NULL, binselect = "esmv", scale = 
 	  warning("Not enough variability in the outcome variable above the threshold")
 	}
   
+  # Whole numbers of bins, rounded as in Stata. With a fraction (from scale or
+  # nbins) the last bin of each side had no midpoint and was not plotted.
+  J_star_l = max(1, floor(J_star_l + 0.5))
+  J_star_r = max(1, floor(J_star_r + 0.5))
+
   rscale_l = J_star_l / J_IMSE[1]
   rscale_r = J_star_r / J_IMSE[2]
 
-  jump_l  = range_l/J_star_l;jump_r = range_r/J_star_r;
-  
   if (meth=="es") {
-    jumps_l=seq(x_min,c,jump_l)
-    jumps_r=seq(c,x_max,jump_r)
+    # With a step (by), rounding can put the last break below x_max. The
+    # largest score then got an extra bin without a midpoint.
+    jumps_l=seq(x_min,c,length.out=J_star_l+1)
+    jumps_r=seq(c,x_max,length.out=J_star_r+1)
   }   else if (meth=="qs") {
-    jumps_l=quantile(x_l,probs=seq(0,1,1/J_star_l))
-    jumps_r=quantile(x_r,probs=seq(0,1,1/J_star_r))
+    jumps_l=quantile(x_l,probs=seq(0,1,length.out=J_star_l+1))
+    jumps_r=quantile(x_r,probs=seq(0,1,length.out=J_star_r+1))
   }
 
 	bin_x_l = findInterval(x_l, jumps_l,  rightmost.closed=TRUE) - J_star_l-1

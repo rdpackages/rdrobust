@@ -123,3 +123,26 @@ test_that("a single bin on either side preserves adjusted curves and bin means",
     expect_equal(adj$vars_poly, ref$vars_poly)
   }
 })
+
+test_that("evenly spaced bins keep the largest score in the last bin", {
+  ## In floating point, 6 * (0.9 / 6) is smaller than 0.9.
+  x <- c(-50:-1, 0:45) / 50
+  for (nbins in c(3, 5, 6, 10, 12, 20)) {
+    pl <- rdplot(y = x + x^2, x = x, nbins = nbins, hide = TRUE)
+    vb <- pl$vars_bins
+    expect_false(anyNA(vb$rdplot_mean_bin))
+    expect_equal(max(vb$rdplot_max_bin), 0.9)
+    expect_equal(nrow(vb), 2 * nbins)
+  }
+})
+
+test_that("no bin loses its midpoint with quantile-spaced bins or a fraction of a bin", {
+  ## In floating point, 49 * (1/49) is smaller than 1.
+  fx <- make_rd_fixture(n = 800)
+  for (o in list(list(binselect = "qs", nbins = 49), list(nbins = 7.5),
+                 list(scale = 0.9), list(scale = 0.9, binselect = "qsmv"))) {
+    pl <- do.call(rdplot, c(list(y = fx$y, x = fx$x, hide = TRUE), o))
+    expect_false(anyNA(pl$vars_bins$rdplot_mean_bin))
+    expect_equal(nrow(pl$vars_bins), sum(pl$J))
+  }
+})
