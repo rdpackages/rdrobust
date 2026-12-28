@@ -693,10 +693,6 @@ def rdplot(y, x, c = 0, p = 4, nbins = None, binselect = "esmv", scale = None,
     
     
     
-    def mean(x):
-        if not np.any(x): return(np.nan)
-        else: return np.mean(x)
-    
     bin_x_l = np.searchsorted(jumps_l, x_l,side='right') - J_star_l - 1
     bin_x_l[bin_x_l==0] =-1   # to mimick R behaviour of FindInterval function in R
     # PY-5. R uses findInterval(x_r, jumps_r, rightmost.closed=TRUE), whose
@@ -816,12 +812,14 @@ def rdplot(y, x, c = 0, p = 4, nbins = None, binselect = "esmv", scale = None,
     rdplot_min_bin = np.concatenate((rdplot_min_bin_l[rdplot_bin_l+J_star_l], rdplot_min_bin_r[rdplot_bin_r-1]))
     rdplot_max_bin = np.concatenate((rdplot_max_bin_l[rdplot_bin_l+J_star_l], rdplot_max_bin_r[rdplot_bin_r-1]))
 
-    bin_length = rdplot_max_bin-rdplot_min_bin
-    bin_avg_l = mean(bin_length[:J_star_l])
-    bin_med_l = np.median(bin_length[:J_star_l])
-  	
-    bin_avg_r = mean(bin_length[J_star_l:])
-    bin_med_r = np.median(bin_length[J_star_l:])
+    # Over all bins of a side, as in R. rdplot_min_bin and rdplot_max_bin leave
+    # out empty bins, so J_star_l does not separate the sides there.
+    bin_length_l = rdplot_max_bin_l - rdplot_min_bin_l
+    bin_length_r = rdplot_max_bin_r - rdplot_min_bin_r
+    bin_avg_l = np.mean(bin_length_l)
+    bin_med_l = np.median(bin_length_l)
+    bin_avg_r = np.mean(bin_length_r)
+    bin_med_r = np.median(bin_length_r)
 
 
     vars_bins = pd.DataFrame({
