@@ -23,10 +23,15 @@
   rounding error in that case.
 - Stata: with `p = 0`, `cr2` and `cr3` returned the CR1 conventional standard
   error, also when selecting the bandwidth.
-- Point estimates at given bandwidths and all other `vce` options are
-  unchanged. Bandwidths selected with `cr2` or `cr3` use the same variances:
-  they can change with `stdvars` off and in Stata with `p = 0`, and by little
-  otherwise.
+- These changes do not affect point estimates at given bandwidths or the other
+  `vce` options. Bandwidths selected with `cr2` or `cr3` use the same
+  variances: they can change with `stdvars` off and in Stata with `p = 0`, and
+  by little otherwise.
+- Python (PR #35): with `q` above `p + 1`, the automatic bandwidth `h` used the
+  wrong coefficient of the pilot polynomial and, with `stdvars=False`, depended
+  on the units of the running variable. It now agrees with R and Stata. On the
+  Senate data with `q = 3` it was 12.106 and is now 11.417. Results with the
+  default `q` are unchanged. Thanks to M-Colley for the fix.
 
 ## December 22, 2026 update: R 4.1.5, Python 2.1.4
 

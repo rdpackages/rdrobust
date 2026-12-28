@@ -225,3 +225,22 @@ def test_cr2_and_cr3_use_a_generalized_inverse_for_a_cluster_with_leverage_1(vce
     for s in (1, 1e4):
         est = rdrobust(y, s*x, h=s, b=s, cluster=g, kernel="uniform", vce=vce)
         np.testing.assert_allclose(est.se.to_numpy(dtype=float).ravel()[[0, 2]], np.sqrt(V), rtol=1e-8)
+
+
+@pytest.mark.parametrize(
+    "p, q, expected",
+    [
+        (1, 3, [11.4172968, 11.4172968, 36.6528642, 36.6528642]),
+        (2, 4, [13.6639328, 13.6639328, 39.9175881, 39.9175881]),
+    ],
+)
+def test_bandwidths_with_higher_order_bias_match_r(p, q, expected):
+    y, x, _ = senate_covariate_data()
+    for stdvars in (True, False):
+        for unit in (1, 10):
+            result = rdbwselect(y, x * unit, p=p, q=q, stdvars=stdvars)
+            np.testing.assert_allclose(
+                result.bws.loc["mserd"].to_numpy(dtype=float) / unit,
+                np.array(expected),
+                rtol=1e-7,
+            )
