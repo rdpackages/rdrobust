@@ -244,3 +244,28 @@ def test_bandwidths_with_higher_order_bias_match_r(p, q, expected):
                 np.array(expected),
                 rtol=1e-7,
             )
+
+
+@pytest.mark.parametrize(
+    "options,expected",
+    [
+        ({"scale": 0.9}, [14, 32]),  # 13.5 and 31.5
+        ({"scale": 1.02}, [15, 36]),  # 15.3 and 35.7
+        ({"scale": 0.01}, [1, 1]),
+        ({"nbins": [7.5, 12.2]}, [8, 12]),
+    ],
+)
+def test_rdplot_rounds_the_number_of_bins_as_in_r(options, expected):
+    # 15 and 35 bins on the Senate data with the default options.
+    y, x, _ = senate_covariate_data()
+    with contextlib.redirect_stdout(io.StringIO()):
+        result = rdplot(y, x, hide=True, **options)
+    assert list(result.J) == expected
+
+
+@pytest.mark.parametrize("binselect,expected", [("es", [1, 9]), ("qs", [1, 16])])
+def test_rdplot_uses_one_bin_where_the_outcome_is_constant(binselect, expected):
+    y, x, _ = senate_covariate_data()
+    with contextlib.redirect_stdout(io.StringIO()):
+        result = rdplot(y.mask(x < 0, 50.0), x, binselect=binselect, hide=True)
+    assert list(result.J) == expected  # as in R
