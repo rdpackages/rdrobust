@@ -135,3 +135,14 @@ test_that("evenly spaced bins keep the largest score in the last bin", {
     expect_equal(nrow(vb), 2 * nbins)
   }
 })
+
+test_that("no bin loses its midpoint with quantile-spaced bins or a fraction of a bin", {
+  ## In floating point, 49 * (1/49) is smaller than 1.
+  fx <- make_rd_fixture(n = 800)
+  for (o in list(list(binselect = "qs", nbins = 49), list(nbins = 7.5),
+                 list(scale = 0.9), list(scale = 0.9, binselect = "qsmv"))) {
+    pl <- do.call(rdplot, c(list(y = fx$y, x = fx$x, hide = TRUE), o))
+    expect_false(anyNA(pl$vars_bins$rdplot_mean_bin))
+    expect_equal(nrow(pl$vars_bins), sum(pl$J))
+  }
+})
