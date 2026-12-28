@@ -470,8 +470,6 @@ rdrobust_vce = function(d, s, RX, res, C, invG=NULL, sqrtRX=NULL, crv2=FALSE,
   k    = ncol(as.matrix(RX))
   k_df = if (is.null(k_override)) k else k_override
   M = matrix(0,k,k)
-  crv3_mode = !is.null(invG) && !is.null(C) && !crv2
-  crv2_mode = !is.null(invG) && !is.null(C) &&  crv2
 
   if (is.null(C)) {
     w = 1
@@ -486,177 +484,13 @@ rdrobust_vce = function(d, s, RX, res, C, invG=NULL, sqrtRX=NULL, crv2=FALSE,
       M = crossprod(c(r_comb) * RX)
     }
   }
-  else if (crv3_mode) {
-    # CRV3: cluster-level hat-matrix adjustment (Pustejovsky & Tipton 2018).
-    #
-    # By the Sherman-Morrison-Woodbury identity:
-    #   A_g = (I_{n_g} - sqrtRX_g %*% invG %*% t(sqrtRX_g))^{-1}
-    #       = I + sqrtRX_g %*% (G - L_g)^{-1} %*% t(sqrtRX_g)
-    # where G = solve(invG) and L_g = crossprod(sqrtRX_g).
-    #
-    # The cluster score collapses to a k-vector without forming A_g:
-    #   u_g     = t(sqrtRX_g) %*% sqrte_g          (k x 1)
-    #   score_g = u_g + L_g %*% solve(G - L_g) %*% u_g
-    #           = (I_k + L_g %*% M_g) %*% u_g       (k x 1)
-    #
-    # This is O(k^3) per cluster rather than O(n_g^3).
-    #
-    # For V_rb (sqrtRX=NULL, RX=Q_q used as approximate hat design):
-    # same formula but without sqrt-weight scaling; fallback to M_g=0 (CR1)
-    # when G - L_g is near-singular.
-    if (is.null(cluster_idx)) cluster_idx = .rdrobust_cluster_idx(C)
-    g = length(cluster_idx)
-    w = 1  # CRV3 is approximately unbiased; no df correction needed
-    has_sqrtRX = !is.null(sqrtRX)
-    G = tryCatch(solve(invG), error=function(e) ginv(invG))  # k x k Gram matrix
-
-    if (d==0) {
-      for (i in seq_along(cluster_idx)) {
-        ind   = cluster_idx[[i]]
-        if (has_sqrtRX) {
-          sRX_g = sqrtRX[ind,,drop=FALSE]
-          sw_g  = sRX_g[,1,drop=FALSE]
-          e_g   = res[ind,1,drop=FALSE]
-          L_g   = crossprod(sRX_g)
-          u_g   = crossprod(sRX_g, sw_g * e_g)
-          M_g   = tryCatch(solve(G - L_g), error=function(e) ginv(G - L_g))
-          score_g = u_g + L_g %*% (M_g %*% u_g)
-        } else {
-          RX_g  = RX[ind,,drop=FALSE]
-          e_g   = res[ind,1,drop=FALSE]
-          L_g   = crossprod(RX_g)
-          M_g   = tryCatch(solve(G - L_g), error=function(e) matrix(0, k, k))
-          u_g   = crossprod(RX_g, e_g)
-          score_g = u_g + L_g %*% (M_g %*% u_g)
-        }
-        M = M + tcrossprod(score_g)
-      }
-    }
-    else {
-      for (i in seq_along(cluster_idx)) {
-        ind = cluster_idx[[i]]
-        ri  = res[ind,,drop=FALSE]
-        sv  = numeric(k)
-        if (has_sqrtRX) {
-          sRX_g = sqrtRX[ind,,drop=FALSE]
-          sw_g  = sRX_g[,1,drop=FALSE]
-          L_g   = crossprod(sRX_g)
-          M_g   = tryCatch(solve(G - L_g), error=function(e) ginv(G - L_g))
-          for (l in 1:(1+d)) {
-            u_g_l   = crossprod(sRX_g, sw_g * ri[,l])
-            score_l = u_g_l + L_g %*% (M_g %*% u_g_l)
-            sv      = sv + as.vector(score_l) * s[l]
-          }
-        } else {
-          RX_g = RX[ind,,drop=FALSE]
-          L_g  = crossprod(RX_g)
-          M_g  = tryCatch(solve(G - L_g), error=function(e) matrix(0, k, k))
-          for (l in 1:(1+d)) {
-            u_g_l   = crossprod(RX_g, ri[,l])
-            score_l = u_g_l + L_g %*% (M_g %*% u_g_l)
-            sv      = sv + as.vector(score_l) * s[l]
-          }
-        }
-        M = M + tcrossprod(matrix(sv, k, 1))
-      }
-    }
-  }
-  else if (crv2_mode) {
-    # CRV2: cluster-level half-inverse hat-matrix adjustment (Bell & McCaffrey 2002).
-    #
-    # Uses A_g = (I_{n_g} - H_g)^{-1/2} where H_g = sqrtRX_g invG sqrtRX_g'.
-    # Since H_g has rank <= k, we work entirely in k-dimensional space:
-    #
-    #   F_g'F_g = chol(invG) %*% L_g %*% t(chol(invG))   (k x k, symmetric)
-    #
-    # whose eigenvalues sigma2_j are the squared singular values of F_g
-    # (= eigenvalues of H_g).  The per-eigenvalue CRV2 coefficient is:
-    #
-    #   c_j = [(1 - sigma2_j)^{-1/2} - 1] / sigma2_j
-    #
-    # and the cluster score collapses to:
-    #
-    #   score_g = u_g + L_g t(R) V diag(c) V' R u_g      (k x 1)
-    #
-    # where R = chol(invG), V = eigenvectors of F_g'F_g, u_g = X_g'W_g e_g.
-    # This is O(k^3) per cluster - no n_g x k matrix needed.
-    if (is.null(cluster_idx)) cluster_idx = .rdrobust_cluster_idx(C)
-    g         = length(cluster_idx)
-    w         = 1   # CRV2 is approximately unbiased; no df correction needed
-    has_sqrtRX = !is.null(sqrtRX)
-    C_half    = tryCatch(chol(invG), error=function(e) NULL)
-    tC_half   = if (!is.null(C_half)) t(C_half) else NULL
-
-    crv2_ok   = !is.null(C_half)
-
-    if (d==0) {
-      for (i in seq_along(cluster_idx)) {
-        ind = cluster_idx[[i]]
-        if (has_sqrtRX) {
-          sRX_g = sqrtRX[ind,,drop=FALSE]
-          sw_g  = sRX_g[,1,drop=FALSE]
-          e_g   = res[ind,1,drop=FALSE]
-          L_g   = crossprod(sRX_g)
-          u_g   = crossprod(sRX_g, sw_g * e_g)
-        } else {
-          RX_g  = RX[ind,,drop=FALSE]
-          e_g   = res[ind,1,drop=FALSE]
-          L_g   = crossprod(RX_g)
-          u_g   = crossprod(RX_g, e_g)
-        }
-        if (crv2_ok) {
-          F_sq   = C_half %*% L_g %*% tC_half
-          eig_g  = eigen(F_sq, symmetric=TRUE)
-          sigma2 = pmax(eig_g$values, 0)
-          V_g    = eig_g$vectors
-          c_coef = ifelse(sigma2 < 1e-14, 0,
-                          (1/sqrt(pmax(1-sigma2, 1e-8)) - 1) / sigma2)
-          Ru_g    = C_half %*% u_g
-          adj     = V_g %*% (c_coef * crossprod(V_g, Ru_g))
-          score_g = u_g + L_g %*% (tC_half %*% adj)
-        } else {
-          score_g = u_g
-        }
-        M = M + tcrossprod(score_g)
-      }
-    }
-    else {
-      for (i in seq_along(cluster_idx)) {
-        ind = cluster_idx[[i]]
-        ri  = res[ind,,drop=FALSE]
-        sv  = numeric(k)
-        if (has_sqrtRX) {
-          sRX_g = sqrtRX[ind,,drop=FALSE]
-          sw_g  = sRX_g[,1,drop=FALSE]
-          L_g   = crossprod(sRX_g)
-        } else {
-          RX_g  = RX[ind,,drop=FALSE]
-          L_g   = crossprod(RX_g)
-        }
-        if (crv2_ok) {
-          F_sq     = C_half %*% L_g %*% tC_half
-          eig_g    = eigen(F_sq, symmetric=TRUE)
-          sigma2   = pmax(eig_g$values, 0)
-          V_g      = eig_g$vectors
-          c_coef   = ifelse(sigma2 < 1e-14, 0,
-                            (1/sqrt(pmax(1-sigma2, 1e-8)) - 1) / sigma2)
-          LtC_half = L_g %*% tC_half
-          for (l in 1:(1+d)) {
-            u_g_l   = if (has_sqrtRX) crossprod(sRX_g, sw_g * ri[,l]) else crossprod(RX_g, ri[,l])
-            Ru_g_l  = C_half %*% u_g_l
-            adj_l   = V_g %*% (c_coef * crossprod(V_g, Ru_g_l))
-            score_l = u_g_l + LtC_half %*% adj_l
-            sv      = sv + as.vector(score_l) * s[l]
-          }
-        } else {
-          for (l in 1:(1+d)) {
-            u_g_l = if (has_sqrtRX) crossprod(sRX_g, sw_g * ri[,l]) else crossprod(RX_g, ri[,l])
-            sv    = sv + as.vector(u_g_l) * s[l]
-          }
-        }
-        M = M + tcrossprod(matrix(sv, k, 1))
-      }
-    }
+  else if (!is.null(invG)) {
+    # CR2 and CR3. In units of sqrt(W) the regression that gave res has design
+    # sqrtRX and weights 1, and its scores are sqrtRX too. No df correction.
+    w = 1
+    M = .rdrobust_vce_qq_cluster(sqrtRX, sqrtRX, rep(1, nrow(sqrtRX)), invG,
+                                 sqrtRX[,1]*res, C, crv2=crv2, s=s, d=d,
+                                 cluster_idx=cluster_idx)
   }
   else {
     # Standard cluster-robust (CR1) with small-sample df correction
@@ -690,97 +524,49 @@ rdrobust_vce = function(d, s, RX, res, C, invG=NULL, sqrtRX=NULL, crv2=FALSE,
 J.fun = function(B,V,n) {ceiling((((2*B)/V)*n)^(1/3))}
 
 
-# Decoupled cluster-robust variance for the bias-corrected estimator when h != b.
-# The sandwich uses Q_q (mixed-bandwidth score matrix) but the leverage comes
-# from the q-regression (bandwidth b), whose cluster hat matrix has eigvals in
-# [0, 1) — matrix analog of using hii_q for HC2/HC3.
+# Meat M of the CR2 and CR3 cluster-robust variance, V = invG_p %*% M %*% invG_p.
 #
-# Returns the meat matrix M such that V_rb = invG_p · M · invG_p.
-# Back-conversion from transformed (sqrt(W_b)) to original space leaves:
-#   CRV3: e_adj_g = e_g + R_q_g · (G_q - L_g)^{-1} · u_q_g
-#   CRV2: e_adj_g = e_g + R_q_g · Lambda_g · u_q_g
-# where u_q_g = R_q_g' W_b e_g and L_g = R_q_g' W_b R_q_g.
+# Q holds the scores of the estimate (Q_q for the bias-corrected one), res the
+# residuals of the regression on R_q with weights W_b and inverse Gram matrix
+# invG_q. The leverage is that of this regression, the matrix analog of hii in
+# HC2/HC3: with H_gg = R_g invG_q R_g' W_g, the score of cluster g is
+#   CR2 (Bell & McCaffrey 2002):       Q_g' (I - H_gg)^(-1/2) e_g
+#   CR3 (Pustejovsky & Tipton 2018):   Q_g' (I - H_gg)^(-1)   e_g
 .rdrobust_vce_qq_cluster <- function(Q, R_q, W_b, invG_q, res, C,
                                      crv2 = FALSE, s = 1, d = 0,
                                      cluster_idx = NULL) {
-  Q      <- as.matrix(Q)
-  R_q    <- as.matrix(R_q)
-  res    <- as.matrix(res)
-  k      <- ncol(Q)
-  k_R    <- ncol(R_q)
-  M      <- matrix(0, k, k)
   if (is.null(cluster_idx)) cluster_idx <- .rdrobust_cluster_idx(C)
-  G_q    <- tryCatch(solve(invG_q), error = function(e) ginv(invG_q))
+  M <- matrix(0, ncol(Q), ncol(Q))
+  e <- res[, seq_len(1 + d), drop = FALSE] %*% s
 
-  for (g in seq_along(cluster_idx)) {
-    idx <- cluster_idx[[g]]
-    Q_g    <- Q[idx, , drop = FALSE]
-    R_g    <- R_q[idx, , drop = FALSE]
-    Wb_g   <- W_b[idx]
-    sR_g   <- R_g * sqrt(Wb_g)                      # n_g × k_R, transformed design
-    L_g    <- crossprod(sR_g)                       # k_R × k_R  = R_q_g' W_b R_q_g
-    P_g    <- crossprod(Q_g, R_g)                   # k × k_R     = Q_q_g' R_q_g
+  # B'W_bB = I, so H_gg = B_g B_g' W_g in any units of x. B and e get a second
+  # step each: a leverage close to 1 would multiply their rounding error.
+  K <- tryCatch(t(chol(invG_q)), error = function(err) {  # ginv() of a pilot fit
+    ev <- eigen(invG_q, symmetric = TRUE)
+    t(t(ev$vectors) * sqrt(pmax(ev$values, 0)))
+  })
+  B  <- R_q %*% K
+  B  <- B %*% (1.5 * diag(ncol(B)) - 0.5 * crossprod(B, W_b * B))
+  WB <- W_b * B
+  e  <- e - B %*% crossprod(WB, e)
 
-    # T2: per-cluster Lambda (CRV2) or M_g (CRV3) depends only on
-    # L_g / G_q / invG_q — not on the residual column `l`. Compute
-    # once per cluster, reuse across the l-loop.
-    Lambda <- NULL
-    M_g    <- NULL
-    use_simple <- FALSE
-    if (crv2) {
-      eig_L <- tryCatch(eigen(L_g, symmetric = TRUE),
-                        error = function(e) NULL)
-      if (is.null(eig_L)) {
-        use_simple <- TRUE
-      } else {
-        sigma2 <- pmax(eig_L$values, 0)
-        sigma  <- sqrt(sigma2)
-        V_sv   <- eig_L$vectors
-        keep   <- sigma > max(sigma) * 1e-10
-        r      <- sum(keep)
-        if (r == 0) {
-          use_simple <- TRUE
-        } else {
-          V_r   <- V_sv[, keep, drop = FALSE]
-          sig   <- sigma[keep]
-          Dsig  <- diag(sig, nrow = r, ncol = r)
-          T_mat <- Dsig %*% crossprod(V_r, invG_q %*% V_r) %*% Dsig
-          T_mat <- 0.5 * (T_mat + t(T_mat))
-          eigT  <- eigen(T_mat, symmetric = TRUE)
-          tau   <- pmin(pmax(eigT$values, 0), 1 - 1e-10)
-          W_g   <- eigT$vectors
-          gamma <- 1/sqrt(1 - tau) - 1
-          Dinv  <- diag(1/sig, nrow = r, ncol = r)
-          A     <- V_r %*% Dinv %*% W_g
-          Lambda <- A %*% (gamma * t(A))
-        }
-      }
-    } else {
-      GmL <- G_q - L_g
-      M_g <- tryCatch(solve(GmL), error = function(e) matrix(0, k_R, k_R))
-    }
-
-    sv <- numeric(k)
-    for (l in seq_len(1 + d)) {
-      e_gl <- res[idx, l]
-      u_Qq <- crossprod(Q_g, e_gl)               # k × 1
-      if (use_simple) {
-        score_l <- as.vector(u_Qq)
-      } else {
-        u_q     <- crossprod(R_g, Wb_g * e_gl)   # k_R × 1
-        adj     <- if (crv2) Lambda %*% u_q else M_g %*% u_q
-        score_l <- as.vector(u_Qq + P_g %*% adj)
-      }
-      sv <- sv + score_l * s[l]
-    }
-    M <- M + tcrossprod(matrix(sv, k, 1))
+  for (idx in cluster_idx) {
+    B_g  <- B[idx, , drop = FALSE]
+    WB_g <- WB[idx, , drop = FALSE]
+    # l: eigenvalues of I - B_g' W_g B_g. If one is 0, the regression has no
+    # solution without cluster g. Then e_g is 0 in that direction and takes no
+    # adjustment (generalized inverse).
+    ev  <- eigen(crossprod(B_g, WB_g), symmetric = TRUE)
+    l   <- 1 - ev$values
+    ok  <- l > 1e-10
+    f   <- numeric(length(l))
+    f[ok] <- 1 / (if (crv2) l[ok] + sqrt(l[ok]) else l[ok])
+    u   <- crossprod(ev$vectors, crossprod(WB_g, e[idx]))
+    e_g <- e[idx] + B_g %*% (ev$vectors %*% (f * u))
+    M   <- M + tcrossprod(crossprod(Q[idx, , drop = FALSE], e_g))
   }
   M
 }
-
-
-
-
 
 covs_drop_fun <- function(z) {
   z    <- as.matrix(z)

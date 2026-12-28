@@ -1,5 +1,38 @@
 # Changelog
 
+## Unreleased
+
+- R, Python and Stata: `cr2` and `cr3` standard errors no longer depend on the
+  units of the running variable. The leverage adjustment was computed in those
+  units and was lost, or replaced by rounding error, for large or small
+  bandwidths.
+  - `cr3` in R and Stata: the robust standard error was too small once `b`
+    passed about 4,000 units of x with `p = 1`, 200 with `p = 2` and 35 with
+    `p = 3`, and likewise for small `b`. On simulated data with 12 clusters it
+    fell from 0.389 to 0.314. Conventional standard errors were affected from
+    one order of the polynomial higher.
+  - `cr2` in the three languages: the robust standard error could be off by
+    orders of magnitude, with `p = 2` from about 1,000 units of x. In R and
+    Python only when `h` differs from `b`.
+- R, Python and Stata: with `h` larger than `b`, the `cr2` robust standard
+  error was wrong in any units for clusters with few observations inside `b`.
+  On the Senate data (clusters by state, `h = 25`, `b = 18`, `p = 2`) it was
+  3.891 in R and is now 3.702.
+- R, Python and Stata: a cluster without which the fit is not identified
+  (leverage 1) now enters through a generalized inverse. `cr3` could return
+  rounding error in that case.
+- Stata: with `p = 0`, `cr2` and `cr3` returned the CR1 conventional standard
+  error, also when selecting the bandwidth.
+- These changes do not affect point estimates at given bandwidths or the other
+  `vce` options. Bandwidths selected with `cr2` or `cr3` use the same
+  variances: they can change with `stdvars` off and in Stata with `p = 0`, and
+  by little otherwise.
+- Python (PR #35): with `q` above `p + 1`, the automatic bandwidth `h` used the
+  wrong coefficient of the pilot polynomial and, with `stdvars=False`, depended
+  on the units of the running variable. It now agrees with R and Stata. On the
+  Senate data with `q = 3` it was 12.106 and is now 11.417. Results with the
+  default `q` are unchanged. Thanks to M-Colley for the fix.
+
 ## December 22, 2026 update: R 4.1.5, Python 2.1.4
 
 - R and Python (PR #33): `rdrobust` and `rdbwselect` now exclude zero-weight

@@ -288,24 +288,13 @@ real matrix rdrobust_vce(real scalar d, real matrix s, real matrix RX, real matr
 	// cols(RX) as before.
 	// Compute the meat M of the sandwich estimator. Non-cluster path
 	// (length(C)<=1) applies HC weighting via the pre-weighted residuals passed
-	// in res; cluster paths implement CR1 (df correction), CR2 (Bell-McCaffrey
-	// half-inverse hat-matrix adjustment), or CR3 (Pustejovsky-Tipton
-	// full-inverse hat-matrix adjustment, Woodbury-optimized to O(k^3) per
-	// cluster). invG (k x k) and sqrtRX (n x k = R*sqrt(W)) are only used by
-	// the CR2/CR3 branches; callers may pass empty matrices (J(0,0,.)) when
-	// not applicable. cr_method selects the cluster variant.
+	// in res; cluster paths implement CR1 (df correction) and, with the inverse
+	// Gram matrix invG (k x k) and the design sqrtRX (n x k = R*sqrt(W)), CR2 and
+	// CR3. Callers pass empty matrices (J(0,0,.)) when not applicable. cr_method
+	// selects the cluster variant.
 
-	real scalar k, n, g, i, j, l, k_df
-	real matrix M
-	real scalar has_sqrtRX, has_invG
-	real matrix C_o, RX_o, res_o, sRX_o, info
-	real matrix sRX_g, RX_g, ri, e_g, L_g, u_g, M_g, GmL, G
-	real matrix F_sq, V, C_half, tC_half, Ru_g, adj, score_g, score_l
-	real rowvector lambda
-	real colvector sigma2, c_coef, sv
-	real scalar u_g_l
-	real matrix rng_idx
-	real scalar w
+	real scalar k, n, g, i, l, k_df, w
+	real matrix M, C_o, RX_o, res_o, info, RX_g, ri, u_g, sv, score_g
 
 	k = cols(RX)
 	M = J(k,k,0)
@@ -333,137 +322,19 @@ real matrix rdrobust_vce(real scalar d, real matrix s, real matrix RX, real matr
 		return(M)
 	}
 
+	// ---- CR2 and CR3 ----
+	// In units of sqrt(W) the regression that gave res has design sqrtRX and
+	// weights 1, and its scores are sqrtRX too. No df correction.
+	if (rows(invG) > 0) {
+		return(rdrobust_vce_qq_cluster(sqrtRX, sqrtRX, J(n,1,1), invG, sqrtRX[,1]:*res, C, ind, d, s, cr_method))
+	}
+
 	// ---- cluster path ----
-	has_sqrtRX = (rows(sqrtRX) > 1)
-	has_invG   = (rows(invG)   > 1)
 	C_o   = C[ind]
 	RX_o  = RX[ind,]
 	res_o = res[ind,]
 	info  = panelsetup(C_o,1)
 	g     = rows(info)
-	if (has_sqrtRX) sRX_o = sqrtRX[ind,]
-	else            sRX_o = J(0,0,.)
-
-	// ---- CR3 (Pustejovsky-Tipton) via Sherman-Morrison-Woodbury ----
-	if (cr_method == "crv3" & has_invG) {
-		G = invsym(invG)    // k x k Gram matrix = R'WR
-		w = 1                // CRV3 is approximately unbiased
-		if (d==0) {
-			for (i=1; i<=g; i++) {
-				if (has_sqrtRX) {
-					sRX_g = panelsubmatrix(sRX_o, i, info)
-					e_g   = panelsubmatrix(res_o, i, info)[,1]
-					L_g   = quadcross(sRX_g, sRX_g)
-					u_g   = quadcross(sRX_g, sRX_g[,1]:*e_g)
-				}
-				else {
-					RX_g  = panelsubmatrix(RX_o, i, info)
-					e_g   = panelsubmatrix(res_o, i, info)[,1]
-					L_g   = quadcross(RX_g, RX_g)
-					u_g   = quadcross(RX_g, e_g)
-				}
-				GmL = G - L_g
-				if (rank(GmL) == k) M_g = invsym(GmL)
-				else                M_g = J(k,k,0)      // fallback to CR1-style
-				score_g = u_g + L_g * (M_g * u_g)
-				M = M + score_g * score_g'
-			}
-		}
-		else {
-			for (i=1; i<=g; i++) {
-				if (has_sqrtRX) {
-					sRX_g = panelsubmatrix(sRX_o, i, info)
-					L_g   = quadcross(sRX_g, sRX_g)
-				}
-				else {
-					RX_g = panelsubmatrix(RX_o, i, info)
-					L_g  = quadcross(RX_g, RX_g)
-				}
-				ri  = panelsubmatrix(res_o, i, info)
-				GmL = G - L_g
-				if (rank(GmL) == k) M_g = invsym(GmL)
-				else                M_g = J(k,k,0)
-				sv  = J(k,1,0)
-				for (l=1; l<=1+d; l++) {
-					if (has_sqrtRX) u_g = quadcross(sRX_g, sRX_g[,1]:*ri[,l])
-					else            u_g = quadcross(RX_g, ri[,l])
-					score_l = u_g + L_g * (M_g * u_g)
-					sv = sv + s[l] * score_l
-				}
-				M = M + sv * sv'
-			}
-		}
-		return(w*M)
-	}
-
-	// ---- CR2 (Bell-McCaffrey) via eigendecomp of F_sq = C_half'*L_g*C_half ----
-	if (cr_method == "crv2" & has_invG) {
-		C_half  = cholesky(invG)    // lower-tri L: L*L' = invG
-		tC_half = C_half'            // upper-tri L'
-		w = 1                         // CRV2 is approximately unbiased
-		if (d==0) {
-			for (i=1; i<=g; i++) {
-				if (has_sqrtRX) {
-					sRX_g = panelsubmatrix(sRX_o, i, info)
-					e_g   = panelsubmatrix(res_o, i, info)[,1]
-					L_g   = quadcross(sRX_g, sRX_g)
-					u_g   = quadcross(sRX_g, sRX_g[,1]:*e_g)
-				}
-				else {
-					RX_g = panelsubmatrix(RX_o, i, info)
-					e_g  = panelsubmatrix(res_o, i, info)[,1]
-					L_g  = quadcross(RX_g, RX_g)
-					u_g  = quadcross(RX_g, e_g)
-				}
-				F_sq = tC_half * L_g * C_half
-				symeigensystem(F_sq, V=., lambda=.)
-				sigma2 = lambda'
-				for (j=1; j<=length(sigma2); j++) if (sigma2[j] < 0) sigma2[j] = 0
-				c_coef = J(length(sigma2),1,0)
-				for (j=1; j<=length(sigma2); j++) {
-					if (sigma2[j] < 1e-14) c_coef[j] = 0
-					else c_coef[j] = (1/sqrt(max((1-sigma2[j], 1e-8))) - 1) / sigma2[j]
-				}
-				Ru_g    = tC_half * u_g
-				adj     = V * (c_coef :* (V' * Ru_g))
-				score_g = u_g + L_g * (C_half * adj)
-				M = M + score_g * score_g'
-			}
-		}
-		else {
-			for (i=1; i<=g; i++) {
-				if (has_sqrtRX) {
-					sRX_g = panelsubmatrix(sRX_o, i, info)
-					L_g   = quadcross(sRX_g, sRX_g)
-				}
-				else {
-					RX_g = panelsubmatrix(RX_o, i, info)
-					L_g  = quadcross(RX_g, RX_g)
-				}
-				ri   = panelsubmatrix(res_o, i, info)
-				F_sq = tC_half * L_g * C_half
-				symeigensystem(F_sq, V=., lambda=.)
-				sigma2 = lambda'
-				for (j=1; j<=length(sigma2); j++) if (sigma2[j] < 0) sigma2[j] = 0
-				c_coef = J(length(sigma2),1,0)
-				for (j=1; j<=length(sigma2); j++) {
-					if (sigma2[j] < 1e-14) c_coef[j] = 0
-					else c_coef[j] = (1/sqrt(max((1-sigma2[j], 1e-8))) - 1) / sigma2[j]
-				}
-				sv = J(k,1,0)
-				for (l=1; l<=1+d; l++) {
-					if (has_sqrtRX) u_g = quadcross(sRX_g, sRX_g[,1]:*ri[,l])
-					else            u_g = quadcross(RX_g, ri[,l])
-					Ru_g    = tC_half * u_g
-					adj     = V * (c_coef :* (V' * Ru_g))
-					score_l = u_g + L_g * (C_half * adj)
-					sv = sv + s[l] * score_l
-				}
-				M = M + sv * sv'
-			}
-		}
-		return(w*M)
-	}
 
 	// ---- Default cluster path (CR1 with finite-sample df correction) ----
 	// k_df: which k enters the (n-1)/(n-k) correction. Defaults to cols(RX)
@@ -507,109 +378,56 @@ real matrix rdrobust_vce_qq_cluster(
     real matrix res, real matrix C, real matrix ind,
     real scalar d, real matrix s, string scalar cr_method)
 {
-    // Decoupled cluster-robust variance for the bias-corrected estimator when h != b.
-    // Sandwich uses Q (Q_q, mixed-bandwidth) but leverage comes from the q-regression
-    // (bandwidth b). Matrix analog of using hii_q for HC2/HC3 in the same branch.
-    // Returns the meat matrix M such that V_rb = invG_p * M * invG_p.
+    // Meat M of the CR2 and CR3 cluster-robust variance, V = invG_p * M * invG_p.
     //
-    // Q:      n x k     Q_q_side matrix
-    // R_q:    n x k_R   q-regression design (raw, no weights)
-    // W_b:    n x 1     kernel weights at bandwidth b
-    // invG_q: k_R x k_R q-regression inverse Gram
-    // res:    n x (1+d) q-regression raw residuals
-    // C:      n x 1     cluster id
-    // ind:    n x 1     sort permutation of rows to match panelsetup
-    // cr_method: "crv2" or "crv3"
+    // Q holds the scores of the estimate (Q_q for the bias-corrected one), res the
+    // residuals of the regression on R_q with weights W_b and inverse Gram matrix
+    // invG_q. The leverage is that of this regression, the matrix analog of hii in
+    // HC2/HC3: with H_gg = R_g invG_q R_g' W_g, the score of cluster g is
+    //   CR2 (Bell & McCaffrey 2002):       Q_g' (I - H_gg)^(-1/2) e_g
+    //   CR3 (Pustejovsky & Tipton 2018):   Q_g' (I - H_gg)^(-1)   e_g
+    // ind sorts the rows by cluster, as panelsetup() needs.
 
-    real scalar k, k_R, g, i, l, j, r
-    real matrix M, C_o, R_o, res_o, Q_o, Wb_o, ri, info, G_q
-    real matrix R_g, Q_g, sR_g, L_g, P_g
-    real matrix V_sv, V_r, W_eig, T_mat, Lambda, GmL, M_g, A
-    real colvector e_gl, Wb_g, u_Qq, u_q, sv, sigma2, sigma, tau, gamma, keep, sig, score_l
-    real rowvector lambda, tau_row
-    real colvector keep_idx
+    real scalar i, j
+    real matrix M, K, B, V, info, Q_o, B_o, B_g
+    real colvector e, W_o, W_g, e_g, f, score
+    real rowvector l
 
-    k   = cols(Q)
-    k_R = cols(R_q)
-    M   = J(k, k, 0)
+    // B'W_bB = I, so H_gg = B_g B_g' W_g in any units of x. B and e get a second
+    // step each: a leverage close to 1 would multiply their rounding error.
+    K = cholesky(invG_q)
+    if (hasmissing(K)) {                // pinv() of a pilot fit
+        symeigensystem(invG_q, V=., l=.)
+        K = V :* sqrt(l :* (l :> 0))
+    }
+    B = R_q * K
+    B = B * (1.5*I(cols(B)) - 0.5*quadcross(B, W_b, B))
+    e = res[,1..(1+d)] * s
+    e = e - B * quadcross(B, W_b, e)
+    M = J(cols(Q), cols(Q), 0)
+    if (hasmissing(e)) return(J(cols(Q), cols(Q), .))  // quadcross() would skip these rows
 
-    C_o   = C[ind]
-    R_o   = R_q[ind,]
-    res_o = res[ind,]
-    Q_o   = Q[ind,]
-    Wb_o  = W_b[ind]
-    info  = panelsetup(C_o, 1)
-    g     = rows(info)
-    G_q   = invsym(invG_q)
-
-    for (i = 1; i <= g; i++) {
-        Q_g  = panelsubmatrix(Q_o,   i, info)
-        R_g  = panelsubmatrix(R_o,   i, info)
-        Wb_g = panelsubmatrix(Wb_o,  i, info)
-        sR_g = R_g :* sqrt(Wb_g)           // n_g x k_R
-        L_g  = quadcross(sR_g, sR_g)       // k_R x k_R
-        P_g  = quadcross(Q_g,  R_g)        // k x k_R
-        ri   = panelsubmatrix(res_o, i, info)
-
-        // T2: per-cluster Lambda (crv2) or M_g (crv3) depends only on
-        // L_g / G_q / invG_q -- not on the residual column l. Compute
-        // once per cluster, reuse across the l-loop (2026-05-15).
-        real scalar use_simple
-        use_simple = 0
-        Lambda = J(0, 0, .)
-        M_g    = J(0, 0, .)
-        if (cr_method == "crv2") {
-            symeigensystem(L_g, V_sv=., lambda=.)
-            sigma2 = lambda'
-            for (j = 1; j <= rows(sigma2); j++) if (sigma2[j] < 0) sigma2[j] = 0
-            sigma = sqrt(sigma2)
-            keep = (sigma :> max(sigma) * 1e-10)
-            r = sum(keep)
-            if (r == 0) {
-                use_simple = 1
-            }
-            else {
-                keep_idx = select((1..rows(sigma))', keep)
-                V_r = V_sv[, keep_idx]
-                sig = sigma[keep_idx]
-                T_mat = diag(sig) * (V_r' * invG_q * V_r) * diag(sig)
-                T_mat = 0.5 * (T_mat + T_mat')
-                symeigensystem(T_mat, W_eig=., tau_row=.)
-                tau = tau_row'
-                for (j = 1; j <= rows(tau); j++) {
-                    if (tau[j] < 0)       tau[j] = 0
-                    if (tau[j] > 1-1e-10) tau[j] = 1 - 1e-10
-                }
-                gamma = 1 :/ sqrt(1 :- tau) :- 1
-                A = (V_r :/ sig') * W_eig
-                Lambda = A * (gamma :* A')
-            }
+    Q_o  = Q[ind,]
+    B_o  = B[ind,]
+    W_o  = W_b[ind]
+    e    = e[ind]
+    info = panelsetup(C[ind], 1)
+    for (i = 1; i <= rows(info); i++) {
+        B_g = panelsubmatrix(B_o, i, info)
+        W_g = panelsubmatrix(W_o, i, info)
+        e_g = panelsubmatrix(e,   i, info)
+        // l: eigenvalues of I - B_g' W_g B_g. If one is 0, the regression has no
+        // solution without cluster g. Then e_g is 0 in that direction and takes no
+        // adjustment (generalized inverse).
+        symeigensystem(quadcross(B_g, W_g, B_g), V=., l=.)
+        l = 1 :- l
+        f = J(cols(l), 1, 0)
+        for (j = 1; j <= cols(l); j++) {
+            if (l[j] > 1e-10) f[j] = 1 / (cr_method == "crv2" ? l[j] + sqrt(l[j]) : l[j])
         }
-        else {
-            GmL = G_q - L_g
-            if (rank(GmL) == k_R) M_g = invsym(GmL)
-            else                  M_g = J(k_R, k_R, 0)
-        }
-
-        sv = J(k, 1, 0)
-        for (l = 1; l <= 1 + d; l++) {
-            e_gl = ri[,l]
-            u_Qq = quadcross(Q_g, e_gl)
-            if (use_simple) {
-                score_l = u_Qq
-            }
-            else if (cr_method == "crv2") {
-                u_q     = quadcross(R_g, Wb_g :* e_gl)
-                score_l = u_Qq + P_g * (Lambda * u_q)
-            }
-            else {
-                u_q     = quadcross(R_g, Wb_g :* e_gl)
-                score_l = u_Qq + P_g * (M_g * u_q)
-            }
-            sv = sv + s[l] * score_l
-        }
-
-        M = M + sv * sv'
+        e_g   = e_g + B_g * (V * (f :* (V' * quadcross(B_g, W_g, e_g))))
+        score = quadcross(panelsubmatrix(Q_o, i, info), e_g)
+        M     = M + score * score'
     }
 
     return(M)
