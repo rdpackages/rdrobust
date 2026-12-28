@@ -739,11 +739,7 @@ def rdrobust_res(X, y, T, Z, m, hii, vce, matches, dups, dupsid, d,
     return res
 
 def rdrobust_vce(d, s, RX, res, C, invG=None, sqrtRX=None, crv2=False,
-                 k_override=None, cluster_idx=None, G=None, n_df=None, g_df=None):
-    # G: optional precomputed X'WX (the Gram). When supplied, CRV3 skips the
-    # G = inv(invG) round-trip the caller already had to compute X'WX before
-    # forming invG, so passing it through avoids two unnecessary k×k inverses
-    # per call plus the inv(inv()) numerical round-trip error.
+                 k_override=None, cluster_idx=None, n_df=None, g_df=None):
     # k_override: when supplied, overrides the (n-1)/(n-k) df correction's k
     # for CR1. Used when RX is a "score-like" matrix (e.g. Q_q) whose ncol is
     # smaller than the effective number of regressors estimated. Without it,
@@ -756,8 +752,6 @@ def rdrobust_vce(d, s, RX, res, C, invG=None, sqrtRX=None, crv2=False,
     k    = ncol(RX)
     k_df = k if k_override is None else k_override
     M = np.zeros((k,k))
-    crv3_mode = invG is not None and C is not None and not crv2
-    crv2_mode = invG is not None and C is not None and crv2
 
     if C is None:
         w = 1
@@ -773,159 +767,13 @@ def rdrobust_vce(d, s, RX, res, C, invG=None, sqrtRX=None, crv2=False,
             s_arr  = np.asarray(s).reshape(-1)
             r_comb = res @ s_arr
             M = crossprod(RX * r_comb.reshape(-1, 1))
-    elif crv3_mode:
-        # CRV3: cluster-level hat-matrix adjustment (Pustejovsky & Tipton 2018).
-        C_flat = C.reshape(-1)
-        # T3: use cached cluster_idx if supplied, else build once.
-        cl_indices = _build_cluster_idx(C_flat) if cluster_idx is None else cluster_idx
-        g = len(cl_indices)
-        w = 1  # CRV3 is approximately unbiased; no df correction needed
-        has_sqrtRX = sqrtRX is not None
-        # Py-2: prefer caller-supplied G (= X'WX) to avoid inv(inv(.)) round-trip.
-        if G is None:
-            try:
-                G = np.linalg.inv(invG)
-            except:
-                G = np.linalg.pinv(invG)
-
-        # Py-3/Py-4: M_g = inv(G - L_g) only ever consumed as M_g @ u_g_l, so use
-        # solve (d=0: single use) or lu_factor + lu_solve (d>0: reuse across l-loop)
-        # instead of forming the explicit inverse.
-        if d==0:
-            for i in range(g):
-                ind = cl_indices[i]
-                if has_sqrtRX:
-                    sRX_g = sqrtRX[ind,:]
-                    sw_g  = sRX_g[:,0:1]
-                    e_g   = res[ind,0:1]
-                    L_g   = crossprod(sRX_g)
-                    u_g   = crossprod(sRX_g, sw_g * e_g)
-                    try:
-                        adj = np.linalg.solve(G - L_g, u_g)
-                    except:
-                        adj = np.linalg.pinv(G - L_g) @ u_g
-                    score_g = u_g + L_g @ adj
-                else:
-                    RX_g = RX[ind,:]
-                    e_g  = res[ind,0:1]
-                    L_g  = crossprod(RX_g)
-                    u_g  = crossprod(RX_g, e_g)
-                    try:
-                        adj = np.linalg.solve(G - L_g, u_g)
-                    except:
-                        adj = np.zeros_like(u_g)
-                    score_g = u_g + L_g @ adj
-                M = M + score_g @ score_g.T
-        else:
-            # Py-4 note: for very small k (typical RD: 4-8), scipy's
-            # lu_factor/lu_solve Python overhead exceeds the flop savings vs
-            # np.linalg.inv on covs_3+CR3. Keep the explicit inverse here;
-            # it's reused d+1 times across the residual columns anyway.
-            for i in range(g):
-                ind = cl_indices[i]
-                ri  = res[ind,:]
-                sv  = np.zeros(k)
-                if has_sqrtRX:
-                    sRX_g = sqrtRX[ind,:]
-                    sw_g  = sRX_g[:,0:1]
-                    L_g   = crossprod(sRX_g)
-                    try:
-                        M_g = np.linalg.inv(G - L_g)
-                    except:
-                        M_g = np.linalg.pinv(G - L_g)
-                    for l in range(d+1):
-                        u_g_l = crossprod(sRX_g, sw_g * ri[:,l:l+1])
-                        score_l = u_g_l + L_g @ (M_g @ u_g_l)
-                        sv      = sv + score_l.reshape(-1) * s[l]
-                else:
-                    RX_g = RX[ind,:]
-                    L_g  = crossprod(RX_g)
-                    try:
-                        M_g = np.linalg.inv(G - L_g)
-                    except:
-                        M_g = np.zeros((k,k))
-                    for l in range(d+1):
-                        u_g_l = crossprod(RX_g, ri[:,l:l+1])
-                        score_l = u_g_l + L_g @ (M_g @ u_g_l)
-                        sv      = sv + score_l.reshape(-1) * s[l]
-                M = M + np.outer(sv, sv)
-    elif crv2_mode:
-        # CRV2: Bell & McCaffrey (2002) leverage-adjusted cluster-robust.
-        C_flat = C.reshape(-1)
-        # T3: use cached cluster_idx if supplied, else build once.
-        cl_indices = _build_cluster_idx(C_flat) if cluster_idx is None else cluster_idx
-        g = len(cl_indices)
-        w = 1  # CRV2 is approximately unbiased
-        has_sqrtRX = sqrtRX is not None
-        try:
-            C_half  = np.linalg.cholesky(invG).T  # upper Cholesky
-            tC_half = C_half.T
-            crv2_ok = True
-        except:
-            crv2_ok = False
-
-        if d==0:
-            for i in range(g):
-                ind = cl_indices[i]
-                if has_sqrtRX:
-                    sRX_g = sqrtRX[ind,:]
-                    sw_g  = sRX_g[:,0:1]
-                    e_g   = res[ind,0:1]
-                    L_g   = crossprod(sRX_g)
-                    u_g   = crossprod(sRX_g, sw_g * e_g)
-                else:
-                    RX_g = RX[ind,:]
-                    e_g  = res[ind,0:1]
-                    L_g  = crossprod(RX_g)
-                    u_g  = crossprod(RX_g, e_g)
-                if crv2_ok:
-                    F_sq   = C_half @ L_g @ tC_half
-                    sigma2, V_g = np.linalg.eigh(F_sq)
-                    sigma2 = np.maximum(sigma2, 0)
-                    c_coef = np.where(sigma2 < 1e-14, 0,
-                                      (1/np.sqrt(np.maximum(1-sigma2, 1e-8)) - 1) / sigma2)
-                    Ru_g    = C_half @ u_g
-                    adj     = V_g @ (c_coef.reshape(-1,1) * (V_g.T @ Ru_g))
-                    score_g = u_g + L_g @ (tC_half @ adj)
-                else:
-                    score_g = u_g
-                M = M + score_g @ score_g.T
-        else:
-            for i in range(g):
-                ind = cl_indices[i]
-                ri  = res[ind,:]
-                sv  = np.zeros(k)
-                if has_sqrtRX:
-                    sRX_g = sqrtRX[ind,:]
-                    sw_g  = sRX_g[:,0:1]
-                    L_g   = crossprod(sRX_g)
-                else:
-                    RX_g = RX[ind,:]
-                    L_g  = crossprod(RX_g)
-                if crv2_ok:
-                    F_sq     = C_half @ L_g @ tC_half
-                    sigma2, V_g = np.linalg.eigh(F_sq)
-                    sigma2   = np.maximum(sigma2, 0)
-                    c_coef   = np.where(sigma2 < 1e-14, 0,
-                                        (1/np.sqrt(np.maximum(1-sigma2, 1e-8)) - 1) / sigma2)
-                    LtC_half = L_g @ tC_half
-                    for l in range(d+1):
-                        if has_sqrtRX:
-                            u_g_l = crossprod(sRX_g, sw_g * ri[:,l:l+1])
-                        else:
-                            u_g_l = crossprod(RX_g, ri[:,l:l+1])
-                        Ru_g_l  = C_half @ u_g_l
-                        adj_l   = V_g @ (c_coef.reshape(-1,1) * (V_g.T @ Ru_g_l))
-                        score_l = u_g_l + LtC_half @ adj_l
-                        sv      = sv + score_l.reshape(-1) * s[l]
-                else:
-                    for l in range(d+1):
-                        if has_sqrtRX:
-                            u_g_l = crossprod(sRX_g, sw_g * ri[:,l:l+1])
-                        else:
-                            u_g_l = crossprod(RX_g, ri[:,l:l+1])
-                        sv = sv + u_g_l.reshape(-1) * s[l]
-                M = M + np.outer(sv, sv)
+    elif invG is not None:
+        # CR2 and CR3. In units of sqrt(W) the regression that gave res has design
+        # sqrtRX and weights 1, and its scores are sqrtRX too. No df correction.
+        w = 1
+        M = rdrobust_vce_qq_cluster(sqrtRX, sqrtRX, np.ones(len(sqrtRX)), invG,
+                                    sqrtRX[:,0:1]*res, C, crv2=crv2, s=s, d=d,
+                                    cluster_idx=cluster_idx)
     else:
         # Standard cluster-robust (CR1) with small-sample df correction
         C_flat = C.reshape(-1)
@@ -959,110 +807,49 @@ def rdrobust_vce(d, s, RX, res, C, invG=None, sqrtRX=None, crv2=False,
 
 
 def rdrobust_vce_qq_cluster(Q, R_q, W_b, invG_q, res, C,
-                            crv2=False, s=1, d=0, cluster_idx=None,
-                            G_q=None):
-    """Decoupled cluster-robust variance for the bias-corrected estimator when h != b.
+                            crv2=False, s=1, d=0, cluster_idx=None):
+    """Meat M of the CR2 and CR3 cluster-robust variance, V = invG_p @ M @ invG_p.
 
-    Sandwich uses Q_q (mixed-bandwidth) but leverage comes from the q-regression
-    (bandwidth b), whose cluster hat matrix has eigvals in [0, 1). Matrix analog
-    of using hii_q for HC2/HC3 in the same h != b branch.
-
-    cluster_idx: optional precomputed _build_cluster_idx(C_flat) — when
-    multiple calls share C, pass it through to avoid the O(N log N) sort.
-
-    Returns meat matrix M such that V_rb = invG_p @ M @ invG_p.
+    Q holds the scores of the estimate (Q_q for the bias-corrected one), res the
+    residuals of the regression on R_q with weights W_b and inverse Gram matrix
+    invG_q. The leverage is that of this regression, the matrix analog of hii in
+    HC2/HC3: with H_gg = R_g invG_q R_g' W_g, the score of cluster g is
+      CR2 (Bell & McCaffrey 2002):       Q_g' (I - H_gg)^(-1/2) e_g
+      CR3 (Pustejovsky & Tipton 2018):   Q_g' (I - H_gg)^(-1)   e_g
     """
-    Q      = np.asarray(Q, dtype=float)
-    R_q    = np.asarray(R_q, dtype=float)
-    W_b    = np.asarray(W_b, dtype=float).reshape(-1)
-    invG_q = np.asarray(invG_q, dtype=float)
-    res    = np.asarray(res, dtype=float)
-    if res.ndim == 1:
-        res = res.reshape(-1, 1)
-    k   = Q.shape[1]
-    k_R = R_q.shape[1]
-    M   = np.zeros((k, k))
+    if cluster_idx is None:
+        cluster_idx = _build_cluster_idx(np.asarray(C).reshape(-1))
+    M = np.zeros((Q.shape[1], Q.shape[1]))
+    e = res[:,:1+d] @ np.reshape(s, (-1,1))
 
-    C_flat = np.asarray(C).reshape(-1)
-    # T3: use cached cluster_idx if supplied, else build once.
-    cl_indices = _build_cluster_idx(C_flat) if cluster_idx is None else cluster_idx
-    g = len(cl_indices)
+    # B'W_bB = I, so H_gg = B_g B_g' W_g in any units of x. B and e get a second
+    # step each: a leverage close to 1 would multiply their rounding error.
+    try:
+        K = np.linalg.cholesky(invG_q)
+    except np.linalg.LinAlgError:  # pinv() of a pilot fit
+        ev, V = np.linalg.eigh(invG_q)
+        K = V * np.sqrt(np.maximum(ev, 0))
+    B  = R_q @ K
+    WB = np.reshape(W_b, (-1,1)) * B
+    B  = B @ (1.5*np.eye(B.shape[1]) - 0.5*(B.T @ WB))
+    WB = np.reshape(W_b, (-1,1)) * B
+    e  = e - B @ (WB.T @ e)
 
-    # Py-2: prefer caller-supplied G_q (= R_q'W_b R_q) to skip inv(inv(.)) round-trip.
-    if G_q is None:
-        try:
-            G_q = np.linalg.inv(invG_q)
-        except np.linalg.LinAlgError:
-            G_q = np.linalg.pinv(invG_q)
-    else:
-        G_q = np.asarray(G_q, dtype=float)
-
-    # s normalized to array for vectorized access
-    if np.isscalar(s):
-        s_arr = np.array([s], dtype=float)
-    else:
-        s_arr = np.asarray(s, dtype=float).reshape(-1)
-
-    for gi in range(g):
-        idx  = cl_indices[gi]
-        Q_g  = Q[idx, :]
-        R_g  = R_q[idx, :]
-        Wb_g = W_b[idx]
-        sR_g = R_g * np.sqrt(Wb_g).reshape(-1, 1)        # n_g x k_R, transformed
-        L_g  = sR_g.T @ sR_g                              # k_R x k_R
-        P_g  = Q_g.T @ R_g                                # k x k_R
-
-        # T2: per-cluster Lambda (CRV2) or M_g (CRV3) depends only on
-        # L_g / G_q / invG_q -- not on the residual column l. Compute once
-        # per cluster, reuse across the l-loop. (Py-4: lu_factor/lu_solve was
-        # tried but lost to np.linalg.inv on the typical k ≤ 8 RD design due
-        # to per-call scipy overhead, so we keep the explicit inverse here.)
-        Lambda = None
-        M_g    = None
-        use_simple = False
-        if crv2:
-            try:
-                sigma2, V_sv = np.linalg.eigh(L_g)
-            except np.linalg.LinAlgError:
-                use_simple = True
-            else:
-                sigma2 = np.maximum(sigma2, 0.0)
-                sigma  = np.sqrt(sigma2)
-                tol = (sigma.max() * 1e-10) if sigma.size else 0.0
-                keep = sigma > tol
-                if not np.any(keep):
-                    use_simple = True
-                else:
-                    V_r = V_sv[:, keep]
-                    sig = sigma[keep]
-                    Dsig = np.diag(sig)
-                    T_mat = Dsig @ (V_r.T @ (invG_q @ V_r)) @ Dsig
-                    T_mat = 0.5 * (T_mat + T_mat.T)
-                    tau, W_g = np.linalg.eigh(T_mat)
-                    tau = np.minimum(np.maximum(tau, 0.0), 1 - 1e-10)
-                    gamma = 1.0 / np.sqrt(1.0 - tau) - 1.0
-                    Dinv = np.diag(1.0 / sig)
-                    A = V_r @ Dinv @ W_g
-                    Lambda = A @ (gamma.reshape(-1, 1) * A.T)
-        else:
-            try:
-                M_g = np.linalg.inv(G_q - L_g)
-            except np.linalg.LinAlgError:
-                M_g = np.zeros((k_R, k_R))
-
-        sv = np.zeros(k)
-        for l in range(d + 1):
-            e_gl = res[idx, l]
-            u_Qq = Q_g.T @ e_gl
-            if use_simple:
-                score_l = u_Qq.copy()
-            else:
-                u_q  = R_g.T @ (Wb_g * e_gl)
-                adj  = Lambda @ u_q if crv2 else M_g @ u_q
-                score_l = u_Qq + P_g @ adj
-            sv = sv + score_l * s_arr[l]
-
-        M = M + np.outer(sv, sv)
+    for idx in cluster_idx:
+        B_g  = B[idx,:]
+        WB_g = WB[idx,:]
+        # l: eigenvalues of I - B_g' W_g B_g. If one is 0, the regression has no
+        # solution without cluster g. Then e_g is 0 in that direction and takes no
+        # adjustment (generalized inverse).
+        ev, V = np.linalg.eigh(B_g.T @ WB_g)
+        l     = 1 - ev
+        ok    = l > 1e-10
+        f     = np.zeros((len(l),1))
+        f[ok,0] = 1/(l[ok] + np.sqrt(l[ok]) if crv2 else l[ok])
+        u     = V.T @ (WB_g.T @ e[idx])
+        e_g   = e[idx] + B_g @ (V @ (f*u))
+        score = Q[idx,:].T @ e_g
+        M     = M + score @ score.T
 
     return M
 
@@ -1090,8 +877,6 @@ def _rdrobust_bw_Vfit(Y, X, T, Z, C, W, c, o, nu, h_V,
         return np.nan, np.nan, 1
     D_V = eY.copy()
     R_V = _vander(eX - c, o)
-    # Py-2: compute G = R'WR once, then invG via inv_chol. Lets us pass G to
-    # rdrobust_vce so the CRV3 branch can skip the inv(invG) round-trip.
     RWsq_V = R_V * np.sqrt(eW).reshape(-1,1)
     G_V    = crossprod(RWsq_V)
     invG_V = inv_chol_or_pinv(G_V)
@@ -1148,13 +933,12 @@ def _rdrobust_bw_Vfit(Y, X, T, Z, C, W, c, o, nu, h_V,
 
     sqrtRX_V  = RWsq_V if (crv3 or crv2) else None
     invG_V_c  = invG_V if (crv3 or crv2) else None
-    G_V_c     = G_V    if crv3 else None  # Py-2: CRV2 only needs invG (via cholesky)
     res_V = (rdrobust_res(eX, eY, eT, eZ, predicts_V, hii, vce,
                           nnmatch, dups_V, dupsid_V, o+1,
                           crv3=crv3, crv2=crv2, has_cluster=C is not None))
 
     aux = rdrobust_vce(dT+dZ, s, R_V*eW.reshape(-1,1), res_V, eC,
-                       invG=invG_V_c, sqrtRX=sqrtRX_V, crv2=crv2, G=G_V_c)
+                       invG=invG_V_c, sqrtRX=sqrtRX_V, crv2=crv2)
     V_V = np.matmul(np.matmul(invG_V,aux),invG_V)[nu,nu]
 
     v = crossprod(R_V*eW.reshape(-1,1),((eX-c)/h_V)**(o+1))
@@ -1205,7 +989,6 @@ def rdrobust_bw(Y, X, T, Z, C, W, c, o, nu, o_B, h_V, h_B, scale,
     eW = w[ind]
     D_B = eY
     R_B = _vander(eX - c, o_B)
-    # Py-2: G_B kept around for the CRV3 branch.
     RWsq_B = R_B * np.sqrt(eW).reshape(-1,1)
     G_B    = crossprod(RWsq_B)
     invG_B = inv_chol_or_pinv(G_B)
@@ -1238,12 +1021,11 @@ def rdrobust_bw(Y, X, T, Z, C, W, c, o, nu, o_B, h_V, h_B, scale,
 
         sqrtRX_B = RWsq_B if (crv3 or crv2) else None
         invG_B_c = invG_B if (crv3 or crv2) else None
-        G_B_c    = G_B    if crv3 else None  # Py-2
         res_B = (rdrobust_res(eX, eY, eT, eZ, predicts_B, hii, vce, nnmatch,
                               dups_B, dupsid_B, o_B+1,
                               crv3=crv3, crv2=crv2, has_cluster=C is not None))
         aux = rdrobust_vce(dT+dZ, s, R_B*eW.reshape(-1,1), res_B, eC,
-                           invG=invG_B_c, sqrtRX=sqrtRX_B, crv2=crv2, G=G_B_c)
+                           invG=invG_B_c, sqrtRX=sqrtRX_B, crv2=crv2)
         V_B = np.matmul(np.matmul(invG_B,aux),invG_B)[-1,-1]
         BWreg = 3*BConst**2*V_B
     try: beta_aux = beta_B[-1,:]

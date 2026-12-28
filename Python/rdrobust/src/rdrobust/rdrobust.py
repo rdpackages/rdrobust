@@ -841,7 +841,6 @@ def rdrobust(y, x, c = None, fuzzy = None, deriv = None,
 
     L_l = crossprod(RW_p_l,u_l**(p+1))
     L_r = crossprod(RW_p_r,u_r**(p+1))
-    # Py-2: cache G alongside invG so CRV3 branches can skip the inv(invG) round-trip.
     sqW_q_l_R = np.sqrt(W_b_l).reshape(-1,1) * R_q_l
     sqW_q_r_R = np.sqrt(W_b_r).reshape(-1,1) * R_q_r
     G_q_l     = crossprod(sqW_q_l_R)
@@ -1112,14 +1111,14 @@ def rdrobust(y, x, c = None, fuzzy = None, deriv = None,
         sqrtRX_q_r = R_q_r * np.sqrt(W_h_r)
         RW_q_l_h = R_q_l * W_h_l
         RW_q_r_h = R_q_r * W_h_r
-        V_Y_rb_l = np.matmul(invG_q_l,np.matmul(rdrobust_vce(dT+dZ, s_Y, RW_q_l_h, res_b_l, eC_l, cluster_idx=cidx_l, invG=invG_q_l, sqrtRX=sqrtRX_q_l, crv2=crv2, G=(None if crv2 else G_q_l)),invG_q_l))
-        V_Y_rb_r = np.matmul(invG_q_r,np.matmul(rdrobust_vce(dT+dZ, s_Y, RW_q_r_h, res_b_r, eC_r, cluster_idx=cidx_r, invG=invG_q_r, sqrtRX=sqrtRX_q_r, crv2=crv2, G=(None if crv2 else G_q_r)),invG_q_r))
+        V_Y_rb_l = np.matmul(invG_q_l,np.matmul(rdrobust_vce(dT+dZ, s_Y, RW_q_l_h, res_b_l, eC_l, cluster_idx=cidx_l, invG=invG_q_l, sqrtRX=sqrtRX_q_l, crv2=crv2),invG_q_l))
+        V_Y_rb_r = np.matmul(invG_q_r,np.matmul(rdrobust_vce(dT+dZ, s_Y, RW_q_r_h, res_b_r, eC_r, cluster_idx=cidx_r, invG=invG_q_r, sqrtRX=sqrtRX_q_r, crv2=crv2),invG_q_r))
     elif hb_match and cluster is not None:
         V_Y_rb_l = np.matmul(invG_q_l,np.matmul(rdrobust_vce(dT+dZ, s_Y, R_q_l*W_h_l, res_b_l, eC_l, cluster_idx=cidx_l),invG_q_l))
         V_Y_rb_r = np.matmul(invG_q_r,np.matmul(rdrobust_vce(dT+dZ, s_Y, R_q_r*W_h_r, res_b_r, eC_r, cluster_idx=cidx_r),invG_q_r))
     elif crv3 or crv2:
-        M_rb_l = rdrobust_vce_qq_cluster(Q_q_l, R_q_l, W_b_l, invG_q_l, res_b_l, eC_l, cluster_idx=cidx_l, crv2=crv2, s=s_Y, d=dT+dZ, G_q=(None if crv2 else G_q_l))
-        M_rb_r = rdrobust_vce_qq_cluster(Q_q_r, R_q_r, W_b_r, invG_q_r, res_b_r, eC_r, cluster_idx=cidx_r, crv2=crv2, s=s_Y, d=dT+dZ, G_q=(None if crv2 else G_q_r))
+        M_rb_l = rdrobust_vce_qq_cluster(Q_q_l, R_q_l, W_b_l, invG_q_l, res_b_l, eC_l, cluster_idx=cidx_l, crv2=crv2, s=s_Y, d=dT+dZ)
+        M_rb_r = rdrobust_vce_qq_cluster(Q_q_r, R_q_r, W_b_r, invG_q_r, res_b_r, eC_r, cluster_idx=cidx_r, crv2=crv2, s=s_Y, d=dT+dZ)
         V_Y_rb_l = invG_p_l @ M_rb_l @ invG_p_l
         V_Y_rb_r = invG_p_r @ M_rb_r @ invG_p_r
     else:
@@ -1147,14 +1146,14 @@ def rdrobust(y, x, c = None, fuzzy = None, deriv = None,
             ) @ invG_p_r
         )
         if hb_match and (crv3 or crv2):
-            V_T_rb_l = np.matmul(invG_q_l,np.matmul(rdrobust_vce(dT+dZ, sV_T, RW_q_l_h, res_b_l, eC_l, cluster_idx=cidx_l, invG=invG_q_l, sqrtRX=sqrtRX_q_l, crv2=crv2, G=(None if crv2 else G_q_l)),invG_q_l))
-            V_T_rb_r = np.matmul(invG_q_r,np.matmul(rdrobust_vce(dT+dZ, sV_T, RW_q_r_h, res_b_r, eC_r, cluster_idx=cidx_r, invG=invG_q_r, sqrtRX=sqrtRX_q_r, crv2=crv2, G=(None if crv2 else G_q_r)),invG_q_r))
+            V_T_rb_l = np.matmul(invG_q_l,np.matmul(rdrobust_vce(dT+dZ, sV_T, RW_q_l_h, res_b_l, eC_l, cluster_idx=cidx_l, invG=invG_q_l, sqrtRX=sqrtRX_q_l, crv2=crv2),invG_q_l))
+            V_T_rb_r = np.matmul(invG_q_r,np.matmul(rdrobust_vce(dT+dZ, sV_T, RW_q_r_h, res_b_r, eC_r, cluster_idx=cidx_r, invG=invG_q_r, sqrtRX=sqrtRX_q_r, crv2=crv2),invG_q_r))
         elif hb_match and cluster is not None:
             V_T_rb_l = np.matmul(invG_q_l,np.matmul(rdrobust_vce(dT+dZ, sV_T, R_q_l*W_h_l, res_b_l, eC_l, cluster_idx=cidx_l),invG_q_l))
             V_T_rb_r = np.matmul(invG_q_r,np.matmul(rdrobust_vce(dT+dZ, sV_T, R_q_r*W_h_r, res_b_r, eC_r, cluster_idx=cidx_r),invG_q_r))
         elif crv3 or crv2:
-            M_T_rb_l = rdrobust_vce_qq_cluster(Q_q_l, R_q_l, W_b_l, invG_q_l, res_b_l, eC_l, cluster_idx=cidx_l, crv2=crv2, s=sV_T, d=dT+dZ, G_q=(None if crv2 else G_q_l))
-            M_T_rb_r = rdrobust_vce_qq_cluster(Q_q_r, R_q_r, W_b_r, invG_q_r, res_b_r, eC_r, cluster_idx=cidx_r, crv2=crv2, s=sV_T, d=dT+dZ, G_q=(None if crv2 else G_q_r))
+            M_T_rb_l = rdrobust_vce_qq_cluster(Q_q_l, R_q_l, W_b_l, invG_q_l, res_b_l, eC_l, cluster_idx=cidx_l, crv2=crv2, s=sV_T, d=dT+dZ)
+            M_T_rb_r = rdrobust_vce_qq_cluster(Q_q_r, R_q_r, W_b_r, invG_q_r, res_b_r, eC_r, cluster_idx=cidx_r, crv2=crv2, s=sV_T, d=dT+dZ)
             V_T_rb_l = invG_p_l @ M_T_rb_l @ invG_p_l
             V_T_rb_r = invG_p_r @ M_T_rb_r @ invG_p_r
         else:

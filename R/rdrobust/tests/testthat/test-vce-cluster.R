@@ -79,3 +79,102 @@ test_that("a factor cluster variable behaves like the integer one", {
                 cluster = as.character(fx$cluster), vce = "cr1")
   expect_equal(rd_key(a), rd_key(b), tolerance = 1e-10)
 })
+
+## CR2 and CR3 by their definitions, without the package internals. An estimate
+## is a sum of a * y, and cluster k enters its variance as sum(a * r)^2 over k.
+## CR3: r is the prediction error of the fit without k. CR2: r is
+## (I - H_kk)^(-1/2) e_k. The fit is the one that gives the residuals: order p
+## and h for the conventional standard error, order p + 1 and b for the robust.
+cr_by_definition <- function(y, x, g, h, b, p, vce) {
+  coefs <- function(R, w) solve(crossprod(R, w * R), t(w * R))
+  adjusted <- function(y, R, w, j) {
+    if (vce == "cr3") {
+      B <- coefs(R[!j, , drop = FALSE], w[!j])
+      return(y[j] - R[j, , drop = FALSE] %*% (B %*% y[!j]))
+    }
+    B <- coefs(R, w)
+    e <- y[j] - R[j, , drop = FALSE] %*% (B %*% y)
+    ev <- eigen(diag(sum(j)) - R[j, , drop = FALSE] %*% B[, j, drop = FALSE])
+    Re(ev$vectors %*% (solve(ev$vectors, e) / sqrt(ev$values)))
+  }
+  V <- c(0, 0)
+  for (side in list(x < 0, x >= 0)) {
+    i <- side & abs(x) < max(h, b)
+    R_q <- outer(x[i], 0:(p + 1), `^`)
+    R_p <- R_q[, seq_len(p + 1), drop = FALSE]
+    w_h <- rd_w_fun(x[i] / h, "tri")
+    w_b <- rd_w_fun(x[i] / b, "tri")
+    a <- coefs(R_p, w_h)[1, ]
+    a_bc <- a - sum(a * R_q[, p + 2]) * coefs(R_q, w_b)[p + 2, ]
+    for (k in unique(g[i])) {
+      j <- g[i] == k
+      V <- V + c(sum(a[j] * adjusted(y[i], R_p, w_h, j)),
+                 sum(a_bc[j] * adjusted(y[i], R_q, w_b, j)))^2
+    }
+  }
+  sqrt(V)
+}
+
+test_that("cr2 and cr3 follow their definitions", {
+  fx <- make_rd_fixture(n = 200)
+  bins <- ceiling(8 * abs(fx$x))           # high leverage next to the cutoff
+  for (g in list(fx$cluster, bins)) for (v in c("cr2", "cr3")) for (p in 0:2) {
+    for (hb in list(c(0.6, 0.8), c(0.7, 0.7), c(0.8, 0.6))) {
+      est <- suppressWarnings(  # few clusters
+        rdrobust(y = fx$y, x = fx$x, h = hb[1], b = hb[2], p = p,
+                 cluster = g, vce = v))
+      ref <- cr_by_definition(fx$y, fx$x, g, hb[1], hb[2], p, v)
+      expect_equal(unname(est$se[c(1, 3)]), ref, tolerance = 1e-8,
+                   label = paste(v, "p", p, "h", hb[1], "b", hb[2]))
+    }
+  }
+})
+
+test_that("cr2 and cr3 do not depend on the units of x", {
+  fx <- make_rd_fixture(n = 200)
+  for (v in c("cr2", "cr3")) for (p in 1:2) {
+    for (hb in list(c(0.6, 0.8), c(0.7, 0.7), c(0.8, 0.6))) {
+      se <- function(s) rdrobust(y = fx$y, x = s * fx$x, h = s * hb[1],
+                                 b = s * hb[2], p = p, cluster = fx$cluster,
+                                 vce = v)$se
+      for (s in c(1e-4, 1e4))
+        expect_equal(se(s), se(1), tolerance = 1e-8,
+                     label = paste(v, "p", p, "h", hb[1], "b", hb[2], "x", s))
+    }
+    bw <- function(s) rdbwselect(y = fx$y, x = s * fx$x, p = p, vce = v,
+                                 cluster = fx$cluster, stdvars = FALSE)$bws / s
+    expect_equal(bw(1e4), bw(1), tolerance = 1e-7, label = paste(v, "p", p, "bws"))
+  }
+})
+
+test_that("cr2 and cr3 use a generalized inverse for a cluster with leverage 1", {
+  # Without the large cluster of a side, one point is left there (order 1) or
+  # the fit of order 2 has too few points.
+  set.seed(4)
+  x <- c(-runif(30), runif(30))
+  g <- rep(1:2, each = 30)
+  g[c(5, 35)] <- 3:4
+  y <- x + rnorm(60)
+  for (v in c("cr2", "cr3")) {
+    V <- c(0, 0)
+    for (side in list(x < 0, x > 0)) for (p in 1:2) {
+      R <- outer(x[side], 0:p, `^`)
+      B <- solve(crossprod(R), t(R))
+      e <- y[side] - R %*% (B %*% y[side])
+      for (k in unique(g[side])) {
+        j <- g[side] == k
+        ev <- eigen(diag(sum(j)) - R[j, , drop = FALSE] %*% B[, j, drop = FALSE],
+                    symmetric = TRUE)
+        f <- ifelse(ev$values < 1e-8, 0, ev$values^(if (v == "cr2") -0.5 else -1))
+        r <- ev$vectors %*% (f * crossprod(ev$vectors, e[j]))
+        V[p] <- V[p] + sum(B[1, j] * r)^2
+      }
+    }
+    for (s in c(1, 1e4)) {
+      est <- suppressWarnings(rdrobust(y = y, x = s * x, h = s, b = s, cluster = g,
+                                       kernel = "uniform", vce = v))
+      expect_equal(unname(est$se[c(1, 3)]), sqrt(V), tolerance = 1e-8,
+                   label = paste(v, "x", s))
+    }
+  }
+})

@@ -2,6 +2,8 @@ import contextlib
 import io
 
 import numpy as np
+import pytest
+from scipy.linalg import fractional_matrix_power
 
 from rdrobust import rdbwselect, rdplot, rdrobust
 from rdrobust.datasets import rdrobust_RDsenate
@@ -129,3 +131,97 @@ def test_rdplot_covariates_with_one_bin_on_either_side():
         np.testing.assert_allclose(adj.vars_poly, ref.vars_poly)
         if bins == 1:
             np.testing.assert_allclose(means, [y[x < 0].mean(), y[x >= 0].mean()])
+
+
+def cr_by_definition(y, x, g, h, b, p, vce):
+    """CR2 and CR3 standard errors by their definitions, without the package internals.
+
+    An estimate is a sum of a*y, and cluster k enters its variance as
+    sum(a*r)**2 over k. CR3: r is the prediction error of the fit without k.
+    CR2: r is (I - H_kk)^(-1/2) e_k. The fit is the one that gives the
+    residuals: order p and h for the conventional standard error, order p + 1
+    and b for the robust one.
+    """
+    def coefs(R, w):
+        return np.linalg.solve(R.T @ (w[:, None]*R), (w[:, None]*R).T)
+
+    def adjusted(y, R, w, j):
+        if vce == "cr3":
+            return y[j] - R[j] @ (coefs(R[~j], w[~j]) @ y[~j])
+        B = coefs(R, w)
+        half = fractional_matrix_power(np.eye(j.sum()) - R[j] @ B[:, j], -0.5)
+        return half.real @ (y[j] - R[j] @ (B @ y))
+
+    V = np.zeros(2)
+    for side in (x < 0, x >= 0):
+        i = side & (np.abs(x) < max(h, b))
+        R_q = x[i, None]**np.arange(p + 2)
+        R_p = R_q[:, :p + 1]
+        w_h, w_b = (np.maximum(1 - np.abs(x[i])/bw, 0) for bw in (h, b))
+        a = coefs(R_p, w_h)[0]
+        a_bc = a - np.sum(a*R_q[:, p + 1])*coefs(R_q, w_b)[p + 1]
+        for k in np.unique(g[i]):
+            j = g[i] == k
+            V += np.array([np.sum(a[j]*adjusted(y[i], R_p, w_h, j)),
+                           np.sum(a_bc[j]*adjusted(y[i], R_q, w_b, j))])**2
+    return np.sqrt(V)
+
+
+def cluster_data():
+    rng = np.random.default_rng(7)
+    x = rng.uniform(-1, 1, 200)
+    y = 1 + 2*x + 0.7*(x >= 0) + rng.normal(size=200)
+    return y, x, np.arange(200) % 40
+
+
+@pytest.mark.filterwarnings("ignore:Only")  # few clusters
+@pytest.mark.parametrize("h,b", [(0.6, 0.8), (0.7, 0.7), (0.8, 0.6)])
+@pytest.mark.parametrize("vce", ["cr2", "cr3"])
+def test_cr2_and_cr3_follow_their_definitions(vce, h, b):
+    y, x, cluster = cluster_data()
+    bins = np.ceil(8*np.abs(x))  # high leverage next to the cutoff
+    for g in (cluster, bins):
+        for p in range(3):
+            est = rdrobust(y, x, h=h, b=b, p=p, cluster=g, vce=vce)
+            np.testing.assert_allclose(est.se.to_numpy(dtype=float).ravel()[[0, 2]],
+                                       cr_by_definition(y, x, g, h, b, p, vce), rtol=1e-8)
+
+
+@pytest.mark.parametrize("p", [1, 2])
+@pytest.mark.parametrize("vce", ["cr2", "cr3"])
+def test_cr2_and_cr3_do_not_depend_on_the_units_of_x(vce, p):
+    y, x, cluster = cluster_data()
+    opts = dict(p=p, cluster=cluster, vce=vce)
+    for h, b in ((0.6, 0.8), (0.7, 0.7), (0.8, 0.6)):
+        se = [rdrobust(y, s*x, h=s*h, b=s*b, **opts).se.to_numpy(dtype=float)
+              for s in (1, 1e-4, 1e4)]
+        np.testing.assert_allclose(se[1], se[0], rtol=1e-8)
+        np.testing.assert_allclose(se[2], se[0], rtol=1e-8)
+    bw = [rdbwselect(y, s*x, stdvars=False, **opts).bws.to_numpy(dtype=float)/s for s in (1, 1e4)]
+    np.testing.assert_allclose(bw[1], bw[0], rtol=1e-7)
+
+
+@pytest.mark.filterwarnings("ignore:")
+@pytest.mark.parametrize("vce", ["cr2", "cr3"])
+def test_cr2_and_cr3_use_a_generalized_inverse_for_a_cluster_with_leverage_1(vce):
+    # Without the large cluster of a side, one point is left there (order 1) or
+    # the fit of order 2 has too few points.
+    rng = np.random.default_rng(4)
+    x = np.r_[-rng.uniform(size=30), rng.uniform(size=30)]
+    g = np.repeat([1, 2], 30)
+    g[[4, 34]] = 3, 4
+    y = x + rng.normal(size=60)
+    V = np.zeros(2)
+    for side in (x < 0, x > 0):
+        for p in (1, 2):
+            R = x[side, None]**np.arange(p + 1)
+            B = np.linalg.solve(R.T @ R, R.T)
+            e = y[side] - R @ (B @ y[side])
+            for k in np.unique(g[side]):
+                j = g[side] == k
+                l, U = np.linalg.eigh(np.eye(j.sum()) - R[j] @ B[:, j])
+                f = np.where(l < 1e-8, 0, np.maximum(l, 1e-8)**(-0.5 if vce == "cr2" else -1.0))
+                V[p - 1] += np.sum(B[0, j]*(U @ (f*(U.T @ e[j]))))**2
+    for s in (1, 1e4):
+        est = rdrobust(y, s*x, h=s, b=s, cluster=g, kernel="uniform", vce=vce)
+        np.testing.assert_allclose(est.se.to_numpy(dtype=float).ravel()[[0, 2]], np.sqrt(V), rtol=1e-8)
