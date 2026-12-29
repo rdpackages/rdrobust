@@ -286,3 +286,35 @@ def test_rdplot_bins_do_not_depend_on_where_the_scores_are(binselect, expected):
         with contextlib.redirect_stdout(io.StringIO()):
             result = rdplot(y, score, c=c, p=1, binselect=binselect, hide=True)
         assert list(result.J) == expected
+
+
+@pytest.mark.parametrize("dtype, unit", [("int8", 2), ("uint8", 2), ("int16", 2), ("int32", 0.1), ("int64", 0.001)])
+def test_rdplot_with_integers_equals_the_plot_with_floats(dtype, unit):
+    # Powers of integers overflow, and so does c + h or c - h in the small types.
+    y, x, _ = senate_covariate_data()
+    y, x = y[y.notna()].round(), (x[y.notna()] / unit).round() + 60
+    c = np.dtype(dtype).type(60)
+    with contextlib.redirect_stdout(io.StringIO()):
+        expected = rdplot(y, x, c=60, h=140 / unit, hide=True)
+        result = rdplot(y.astype("int8"), x.astype(dtype), c=c, h=140 / unit, hide=True)
+    assert list(result.J) == list(expected.J)
+    np.testing.assert_allclose(result.vars_poly, expected.vars_poly, rtol=1e-8)
+
+
+def test_rdplot_keeps_float32_scores_equal_to_the_cutoff_on_its_right():
+    # float32(2.3) is below 2.3: the comparison has to be made in float32.
+    x = np.repeat(np.arange(41), 10) / 10
+    y = x + (x >= 2.3) + np.tile([-0.1, 0.1], 205)
+    with contextlib.redirect_stdout(io.StringIO()):
+        result = rdplot(y, x.astype("float32"), c=2.3, hide=True)
+    assert list(result.N) == [230, 180]
+
+
+def test_rdplot_with_float32_scores_and_a_numpy_integer_cutoff():
+    # The powers of order 8 overflow in float32, not in float64.
+    y, x, _ = senate_covariate_data()
+    x = (1000 * x).round()
+    with contextlib.redirect_stdout(io.StringIO()):
+        expected = rdplot(y, x, p=8, hide=True)
+        result = rdplot(y, x.astype("float32"), c=np.int64(0), p=8, hide=True)
+    np.testing.assert_allclose(result.vars_poly, expected.vars_poly, rtol=1e-8)

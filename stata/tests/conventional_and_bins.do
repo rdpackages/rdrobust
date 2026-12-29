@@ -60,6 +60,30 @@ foreach b in es esmvpr qs qsmvpr {
     }
 }
 
+* The polynomial fit does not depend on the units of the scores either.
+quietly rdplot y x, hide genvars
+rename rdplot_hat_y fit
+drop rdplot_*
+assert !missing(fit)
+foreach unit in 1e-5 1e5 1e7 {
+    gen double scaled = `unit'*x
+    quietly rdplot y scaled, hide genvars
+    assert reldif(rdplot_hat_y,fit)<1e-7
+    drop scaled rdplot_*
+}
+
+* With covariates, neither does it when only one side is in large units. The
+* weights undo the change in the 1/h of that side.
+gen double right = cond(x<0, x, 1e5*x)
+gen double wt = cond(x<0, 1, 1e5)
+quietly rdplot y x, covs(z) hide genvars
+rename rdplot_hat_y fit_z
+scalar gamma = el(e(coef_covs),1,1)
+drop rdplot_*
+quietly rdplot y right, covs(z) weights(wt) hide genvars
+assert reldif(rdplot_hat_y,fit_z)<1e-7
+assert reldif(el(e(coef_covs),1,1),gamma)<1e-7
+
 * Wider b cannot supply missing degrees of freedom at h.
 clear
 set obs 20

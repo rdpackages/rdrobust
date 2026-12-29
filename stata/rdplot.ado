@@ -323,8 +323,16 @@ program define rdplot, eclass
 			wh_l = fw_l:*wh_l;	wh_r = fw_r:*wh_r
 		}	
 		
-		invG_p_l  = cholinv(cross(rp_l, wh_l, rp_l))
-		invG_p_r  = cholinv(cross(rp_r, wh_r, rp_r))
+		invG_p_l  = cross(rp_l, wh_l, rp_l)
+		invG_p_r  = cross(rp_r, wh_r, rp_r)
+
+		* cholinv() returns missing values when the diagonal has numbers of very
+		* different size, as with scores in large or small units. Powers of 16 bring
+		* it near 1 here, and add no rounding.
+		sp_l = 16:^(-round(ln(diagonal(invG_p_l))/ln(256)))
+		sp_r = 16:^(-round(ln(diagonal(invG_p_r))/ln(256)))
+		invG_p_l  = cholinv(sp_l:*invG_p_l:*sp_l'):*sp_l:*sp_l'
+		invG_p_r  = cholinv(sp_r:*invG_p_r:*sp_r'):*sp_r:*sp_r'
 		
 		if ("`covs'"=="") {	
 			gamma_p1_l = invG_p_l*cross(rp_l, wh_l, y_l)	

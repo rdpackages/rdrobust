@@ -60,6 +60,14 @@
     gives 131 in the three languages.
   - In Stata the number of bins was also wrong, with any cutoff, when the
     scores went beyond about 10,000 or stayed below about 0.001.
+- Stata: `rdplot` drew no polynomial fit, without a message, when scores were
+  more than about 10,000 from the cutoff or all within about 0.001 of it. With
+  `covs()`, the covariate coefficients were then wrong, and so was the fit on
+  the other side of the cutoff if it was drawn.
+- Python: `rdplot` could draw a wrong polynomial fit and select a wrong number
+  of bins, without a message, when the scores or the outcome were stored as
+  integers, as in many files read with `pandas.read_stata`. Their powers
+  overflowed. Integers are now converted to floats.
 
 ## December 22, 2026 update: R 4.1.5, Python 2.1.4
 

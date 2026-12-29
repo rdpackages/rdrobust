@@ -273,6 +273,7 @@ def rdplot(y, x, c = 0, p = 4, nbins = None, binselect = "esmv", scale = None,
 
     if not (np.isscalar(c) and np.isreal(c) and np.isfinite(c)):
         raise Exception(f"Cutoff 'c' must be a single finite numeric value (received: {c}).")
+    if isinstance(c, np.integer): c = np.float64(c)
 
     if (masspoints is not None and masspoints is not False
             and masspoints not in ("check", "adjust", "off", "")):
@@ -293,6 +294,9 @@ def rdplot(y, x, c = 0, p = 4, nbins = None, binselect = "esmv", scale = None,
         
     x = x[na_ok]
     y = y[na_ok]    
+    # Integers as floats: their powers can overflow in the polynomial fits
+    if x.dtype.kind in "biu": x = x.astype(float)
+    if y.dtype.kind in "biu": y = y.astype(float)
     
     if covs is not None: covs = covs[na_ok,:]
     if weights is not None: weights = weights[na_ok]
