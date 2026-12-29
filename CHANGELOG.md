@@ -95,6 +95,16 @@
   - Stata: `covs_drop(invsym)` and `covs_drop(off)` have not changed. Covariates
     with values below about 1e-11 are still dropped, with a message, by Stata's
     `_rmcoll`.
+- R and Python: with clusters, `b` equal to `h` and `q` above `p + 1`, the robust
+  standard error was wrong, almost always too small, and so were its p-value and
+  interval. `b` equals `h` when only `h` is given and with `rho = 1`. The default
+  `q` is not affected. The standard error was the one of the fit of order `q`,
+  whose estimate is the bias-corrected one only when `q` is `p + 1`.
+  - On the Senate data (clusters by state, `h = 18`, `q = 3`) it was 2.598 and is
+    now 5.908, as in Stata.
+  - It had been so since R 4.0.0 and Python 2.0.0. Estimates, conventional
+    standard errors and all other calls do not change. `V_rb_l` and `V_rb_r` now
+    have `p + 1` rows and columns in that case, as in Stata.
 
 ## December 22, 2026 update: R 4.1.5, Python 2.1.4
 

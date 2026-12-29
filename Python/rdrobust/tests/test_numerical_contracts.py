@@ -134,15 +134,18 @@ def test_rdplot_covariates_with_one_bin_on_either_side():
             np.testing.assert_allclose(means, [y[x < 0].mean(), y[x >= 0].mean()])
 
 
-def cr_by_definition(y, x, g, h, b, p, vce):
-    """CR2 and CR3 standard errors by their definitions, without the package internals.
+def cr_by_definition(y, x, g, h, b, p, vce, q=None):
+    """CR1 to CR3 standard errors by their definitions, without the package internals.
 
     An estimate is a sum of a*y, and cluster k enters its variance as
     sum(a*r)**2 over k. CR3: r is the prediction error of the fit without k.
-    CR2: r is (I - H_kk)^(-1/2) e_k. The fit is the one that gives the
-    residuals: order p and h for the conventional standard error, order p + 1
-    and b for the robust one.
+    CR2: r is (I - H_kk)^(-1/2) e_k. CR1: r is e_k, and the sum has a factor for
+    the degrees of freedom. The fit is the one that gives the residuals: order p
+    and h for the conventional standard error, order q (p + 1 by default) and b
+    for the robust one.
     """
+    q = p + 1 if q is None else q
+
     def coefs(R, w):
         return np.linalg.solve(R.T @ (w[:, None]*R), (w[:, None]*R).T)
 
@@ -150,21 +153,29 @@ def cr_by_definition(y, x, g, h, b, p, vce):
         if vce == "cr3":
             return y[j] - R[j] @ (coefs(R[~j], w[~j]) @ y[~j])
         B = coefs(R, w)
+        e = y[j] - R[j] @ (B @ y)
+        if vce == "cr1":
+            return e
         half = fractional_matrix_power(np.eye(j.sum()) - R[j] @ B[:, j], -0.5)
-        return half.real @ (y[j] - R[j] @ (B @ y))
+        return half.real @ e
 
     V = np.zeros(2)
     for side in (x < 0, x >= 0):
         i = side & (np.abs(x) < max(h, b))
-        R_q = x[i, None]**np.arange(p + 2)
+        R_q = x[i, None]**np.arange(q + 1)
         R_p = R_q[:, :p + 1]
         w_h, w_b = (np.maximum(1 - np.abs(x[i])/bw, 0) for bw in (h, b))
         a = coefs(R_p, w_h)[0]
         a_bc = a - np.sum(a*R_q[:, p + 1])*coefs(R_q, w_b)[p + 1]
+        df = 1
+        if vce == "cr1":
+            n = np.array([np.sum(w_h > 0), np.sum(i)])
+            G = np.array([len(np.unique(g[i][w_h > 0])), len(np.unique(g[i]))])
+            df = (n - 1)/(n - 1 - np.array([p, q]))*G/(G - 1)
         for k in np.unique(g[i]):
             j = g[i] == k
-            V += np.array([np.sum(a[j]*adjusted(y[i], R_p, w_h, j)),
-                           np.sum(a_bc[j]*adjusted(y[i], R_q, w_b, j))])**2
+            V += df*np.array([np.sum(a[j]*adjusted(y[i], R_p, w_h, j)),
+                              np.sum(a_bc[j]*adjusted(y[i], R_q, w_b, j))])**2
     return np.sqrt(V)
 
 
@@ -186,6 +197,25 @@ def test_cr2_and_cr3_follow_their_definitions(vce, h, b):
             est = rdrobust(y, x, h=h, b=b, p=p, cluster=g, vce=vce)
             np.testing.assert_allclose(est.se.to_numpy(dtype=float).ravel()[[0, 2]],
                                        cr_by_definition(y, x, g, h, b, p, vce), rtol=1e-8)
+
+
+@pytest.mark.parametrize("b", [0.7, 0.8])
+@pytest.mark.parametrize("vce", ["cr1", "cr2", "cr3"])
+def test_clustered_standard_errors_follow_their_definitions_with_q_above_p_plus_1(vce, b):
+    # With b = h the robust one was that of the fit of order q, another estimate.
+    y, x, g = cluster_data()
+    t = (np.random.default_rng(8).uniform(size=200) < np.where(x >= 0, 0.85, 0.2)) + 0.0
+
+    def check(se, y):
+        np.testing.assert_allclose(se.to_numpy(dtype=float).ravel()[[0, 2]],
+                                   cr_by_definition(y, x, g, 0.7, b, p, vce, q=p + 2), rtol=1e-8)
+
+    for p in (0, 1):
+        opts = dict(h=0.7, b=b, p=p, q=p + 2, cluster=g, vce=vce)
+        check(rdrobust(y, x, **opts).se, y)
+        est = rdrobust(y, x, fuzzy=t, **opts)
+        check(est.se, (y - est.coef.iloc[0, 0]*t)/est.tau_T.iloc[0, 0])
+        check(est.se_T, t)
 
 
 @pytest.mark.parametrize("p", [1, 2])

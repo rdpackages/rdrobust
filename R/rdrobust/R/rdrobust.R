@@ -897,10 +897,11 @@ rdrobust = function(y, x, c = NULL, fuzzy = NULL, deriv = NULL,
     crv2=crv2, n_df=N_h_r, g_df=gh_r
   ) %*% invG_p_r
 
-  # V_rb: when h == b, use q-regression formulation directly (clean CRV2/CRV3).
-  # When h != b with CRV2/CRV3, use Q_q sandwich + q-regression cluster leverage
+  # V_rb: when h == b and q == p+1, the bias-corrected estimate is the estimate of
+  # the q-regression: use its formulation directly (clean CRV2/CRV3).
+  # Otherwise, with CRV2/CRV3, use Q_q sandwich + q-regression cluster leverage
   # (matrix analog of hii_q for HC2/HC3). Otherwise CR1.
-  hb_match = (h_l == b_l) & (h_r == b_r)
+  hb_match = (h_l == b_l) & (h_r == b_r) & (q == p+1)
   if (hb_match & (crv3 | crv2)) {
     sqrtRX_q_l = R_q_l * sqrt(W_h_l)
     sqrtRX_q_r = R_q_r * sqrt(W_h_r)
