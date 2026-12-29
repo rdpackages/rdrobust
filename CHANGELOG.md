@@ -50,6 +50,16 @@
   fewer than in Stata, and it stopped with an error when less than one bin was
   left. It also stopped with `binselect="es"` or `"qs"` when the outcome was
   constant on one side. That side now has one bin, as in R.
+- R, Python and Stata: `rdplot` selected a wrong number of bins when the scores
+  were far from 0 compared with their range, as with years. The polynomials
+  behind the selection were fitted in powers of the running variable, which is
+  inaccurate there. They are now fitted in the scores of each side less their
+  mean, scaled to [-1, 1].
+  - With simulated scores from 1960 to 2020 and the cutoff at 1990, the default
+    call gave 28, 6 and 94 bins on the right in R, Python and Stata. It now
+    gives 131 in the three languages.
+  - In Stata the number of bins was also wrong, with any cutoff, when the
+    scores went beyond about 10,000 or stayed below about 0.001.
 
 ## December 22, 2026 update: R 4.1.5, Python 2.1.4
 

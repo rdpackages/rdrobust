@@ -390,12 +390,30 @@ program define rdplot, eclass
 		*******************************************************
 		**** Optimal Bins (using polynomial order k) **********
 		*******************************************************
+		* Fit in u, the scores of each side less their mean, scaled to [-1, 1]: powers
+		* of x lose the digits of the fit when the scores are far from 0, and
+		* cholinv() fails when their units are large or small.
+		u_l = x_l:-mean(x_l)
+		u_r = x_r:-mean(x_r)
+		s_l = max(abs(u_l))
+		s_r = max(abs(u_r))
+		if (min(x_l)==max(x_l)) {
+			u_l = J(n_l,1,0)
+			s_l = 1
+		}
+		if (min(x_r)==max(x_r)) {
+			u_r = J(n_r,1,0)
+			s_r = 1
+		}
+		u_l = u_l/s_l
+		u_r = u_r/s_r
+
 		k = 4
 		rk_l = J(n_l,(k+1),.); rk_r = J(n_r,(k+1),.)
 		
 		for (j=1; j<=(k+1); j++) {
-			rk_l[.,j] = x_l:^(j-1)
-			rk_r[.,j] = x_r:^(j-1)
+			rk_l[.,j] = u_l:^(j-1)
+			rk_r[.,j] = u_r:^(j-1)
 		}
 		
 		invG_k_l = cholinv(cross(rk_l,rk_l))
@@ -406,8 +424,8 @@ program define rdplot, eclass
 			rk_l = J(n_l,(k+1),.)
 			rk_r = J(n_r,(k+1),.)
 			for (j=1; j<=(k+1); j++) {
-				rk_l[.,j] = x_l:^(j-1)
-				rk_r[.,j] = x_r:^(j-1)
+				rk_l[.,j] = u_l:^(j-1)
+				rk_r[.,j] = u_r:^(j-1)
 			}
 			invG_k_l = cholinv(cross(rk_l,rk_l))
 			invG_k_r = cholinv(cross(rk_r,rk_r))			
@@ -418,8 +436,8 @@ program define rdplot, eclass
 			rk_l = J(n_l,(k+1),.)
 			rk_r = J(n_r,(k+1),.)
 			for (j=1; j<=(k+1); j++) {
-				rk_l[.,j] = x_l:^(j-1)
-				rk_r[.,j] = x_r:^(j-1)
+				rk_l[.,j] = u_l:^(j-1)
+				rk_r[.,j] = u_r:^(j-1)
 			}
 			invG_k_l = cholinv(cross(rk_l,rk_l))
 			invG_k_r = cholinv(cross(rk_r,rk_r))			
@@ -439,8 +457,8 @@ program define rdplot, eclass
 		drk_l = J(n_l,k,.)
 		drk_r = J(n_r,k,.)
 		for (j=1; j<=k; j++) {
-			drk_l[.,j] = j*x_l:^(j-1)
-			drk_r[.,j] = j*x_r:^(j-1)
+			drk_l[.,j] = j*u_l:^(j-1)/s_l
+			drk_r[.,j] = j*u_r:^(j-1)/s_r
 		}
 		
 	
@@ -449,20 +467,20 @@ program define rdplot, eclass
 	dyi_l=(y_l[2::n_l]-y_l[1::(n_l-1)])
 	dyi_r=(y_r[2::n_r]-y_r[1::(n_r-1)])
 		
-	x_bar_i_l = (x_l[2::n_l]+x_l[1::(n_l-1)])/2
-	x_bar_i_r = (x_r[2::n_r]+x_r[1::(n_r-1)])/2
+	u_bar_i_l = (u_l[2::n_l]+u_l[1::(n_l-1)])/2
+	u_bar_i_r = (u_r[2::n_r]+u_r[1::(n_r-1)])/2
 	
 	drk_i_l = J(n_l-1,k,.);	rk_i_l  = J(n_l-1,(k+1),.)
 	drk_i_r = J(n_r-1,k,.);	rk_i_r  = J(n_r-1,(k+1),.)
 				   
 	for (j=1; j<=(k+1); j++) {
-		rk_i_l[.,j] = x_bar_i_l:^(j-1)
-		rk_i_r[.,j] = x_bar_i_r:^(j-1)
+		rk_i_l[.,j] = u_bar_i_l:^(j-1)
+		rk_i_r[.,j] = u_bar_i_r:^(j-1)
 	}
 	  
 	  for (j=1; j<=k; j++) {
-		drk_i_l[.,j] = j*x_bar_i_l:^(j-1)
-		drk_i_r[.,j] = j*x_bar_i_r:^(j-1)
+		drk_i_l[.,j] = j*u_bar_i_l:^(j-1)/s_l
+		drk_i_r[.,j] = j*u_bar_i_r:^(j-1)/s_r
 	  }
 	  
 	  mu1_i_hat_l = drk_i_l*(gamma_k1_l[2::(k+1)])

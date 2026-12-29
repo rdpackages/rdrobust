@@ -269,3 +269,20 @@ def test_rdplot_uses_one_bin_where_the_outcome_is_constant(binselect, expected):
     with contextlib.redirect_stdout(io.StringIO()):
         result = rdplot(y.mask(x < 0, 50.0), x, binselect=binselect, hide=True)
     assert list(result.J) == expected  # as in R
+
+
+@pytest.mark.parametrize(
+    "binselect,expected",
+    [("es", [8, 9]), ("esmvpr", [21, 36]), ("qs", [21, 16]), ("qsmvpr", [29, 50])],
+)
+def test_rdplot_bins_do_not_depend_on_where_the_scores_are(binselect, expected):
+    # Bins on the Senate data from 100-digit arithmetic.
+    y, x, _ = senate_covariate_data()
+    cases = [(x, 0), (x + 5000, 5000)]
+    if binselect in ("qs", "qsmvpr"):
+        # Quantile-spaced bins do not use the distance from the scores to the cutoff.
+        cases.append((x + 5000 * (x >= 0), 5000))
+    for score, c in cases:
+        with contextlib.redirect_stdout(io.StringIO()):
+            result = rdplot(y, score, c=c, p=1, binselect=binselect, hide=True)
+        assert list(result.J) == expected

@@ -42,6 +42,24 @@ foreach bins in "1" "1 5" "5 1" {
     drop avg rdplot_*
 }
 
+* The number of bins does not depend on where the scores are or on their units.
+gen double far = x + 5000
+gen double gap = x + 5000*(x>=0)
+gen double big = 1e6*x
+foreach b in es esmvpr qs qsmvpr {
+    quietly rdplot y x, p(1) binselect(`b') hide
+    local bins "`e(J_star_l)' `e(J_star_r)'"
+    quietly rdplot y far, c(5000) p(1) binselect(`b') hide
+    assert "`e(J_star_l)' `e(J_star_r)'"=="`bins'"
+    quietly rdplot y big, p(1) binselect(`b') hide
+    assert "`e(J_star_l)' `e(J_star_r)'"=="`bins'"
+    * Quantile-spaced bins do not use the distance from the scores to the cutoff.
+    if inlist("`b'", "qs", "qsmvpr") {
+        quietly rdplot y gap, c(5000) p(1) binselect(`b') hide
+        assert "`e(J_star_l)' `e(J_star_r)'"=="`bins'"
+    }
+}
+
 * Wider b cannot supply missing degrees of freedom at h.
 clear
 set obs 20

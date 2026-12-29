@@ -146,3 +146,18 @@ test_that("no bin loses its midpoint with quantile-spaced bins or a fraction of 
     expect_equal(nrow(pl$vars_bins), sum(pl$J))
   }
 })
+
+test_that("the number of bins does not depend on where the scores are", {
+  ## Bins on the Senate data from 100-digit arithmetic.
+  exact <- list(es = c(8, 9), esmvpr = c(21, 36), qs = c(21, 16), qsmvpr = c(29, 50))
+  data(rdrobust_RDsenate, envir = environment())
+  y <- rdrobust_RDsenate$vote
+  x <- rdrobust_RDsenate$margin
+  for (b in names(exact)) {
+    bins <- function(x, c) rdplot(y, x, c = c, p = 1, binselect = b, hide = TRUE)$J
+    expect_equal(bins(x, 0), exact[[b]])
+    expect_equal(bins(x + 5000, 5000), exact[[b]])
+    ## Quantile-spaced bins do not use the distance from the scores to the cutoff.
+    if (b %in% c("qs", "qsmvpr")) expect_equal(bins(x + 5000*(x >= 0), 5000), exact[[b]])
+  }
+})

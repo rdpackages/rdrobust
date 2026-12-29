@@ -490,13 +490,24 @@ def rdplot(y, x, c = 0, p = 4, nbins = None, binselect = "esmv", scale = None,
     ### Optimal Bins (using polynomial order k) ###
     ###############################################
   
+    # Fit in u, the scores of each side less their mean, scaled to [-1, 1]: powers
+    # of x lose the digits of the fit when the scores are far from 0.
+    u_l = x_l-np.mean(x_l)
+    u_r = x_r-np.mean(x_r)
+    s_l = np.max(np.abs(u_l))
+    s_r = np.max(np.abs(u_r))
+    if np.min(x_l)==np.max(x_l): u_l, s_l = 0*u_l, 1
+    if np.min(x_r)==np.max(x_r): u_r, s_r = 0*u_r, 1
+    u_l = u_l/s_l
+    u_r = u_r/s_r
+
     max_k=4
     for k in range(max_k,1,-1):
         rk_l = nanmat(n_l,k+1)
         rk_r = nanmat(n_r,k+1)
         for i in range(k+1):
-            rk_l[:,i] = x_l**i
-            rk_r[:,i] = x_r**i
+            rk_l[:,i] = u_l**i
+            rk_r[:,i] = u_r**i
         try:
             invG_k_l = qrXXinv(rk_l)
             invG_k_r = qrXXinv(rk_r)
@@ -519,8 +530,8 @@ def rdplot(y, x, c = 0, p = 4, nbins = None, binselect = "esmv", scale = None,
     drk_l = nanmat(n_l,k)
     drk_r = nanmat(n_r,k)
     for j in range(k):
-        drk_l[:,j] = (j+1)*x_l**j
-        drk_r[:,j] = (j+1)*x_r**j
+        drk_l[:,j] = (j+1)*u_l**j/s_l
+        drk_r[:,j] = (j+1)*u_r**j/s_r
 
     ind_l = np.argsort(x_l)
     ind_r = np.argsort(x_r)
@@ -534,21 +545,23 @@ def rdplot(y, x, c = 0, p = 4, nbins = None, binselect = "esmv", scale = None,
     dyi_l = y_i_l[1:]-y_i_l[:-1]
     dyi_r = y_i_r[1:]-y_i_r[:-1]
                          
-    x_bar_i_l = (x_i_l[1:] + x_i_l[:-1])/2
-    x_bar_i_r = (x_i_r[1:] + x_i_r[:-1])/2
+    u_i_l = u_l[ind_l]
+    u_i_r = u_r[ind_r]
+    u_bar_i_l = (u_i_l[1:] + u_i_l[:-1])/2
+    u_bar_i_r = (u_i_r[1:] + u_i_r[:-1])/2
                          
     	
     rk_i_l  = nanmat(n_l-1,k+1)
     rk_i_r  = nanmat(n_r-1,k+1)
     for j in range(k+1):
-        rk_i_l[:,j] = x_bar_i_l**j   
-        rk_i_r[:,j] = x_bar_i_r**j
+        rk_i_l[:,j] = u_bar_i_l**j
+        rk_i_r[:,j] = u_bar_i_r**j
         
     drk_i_l = nanmat(n_l-1,k)
     drk_i_r = nanmat(n_r-1,k)	
     for j in range(k):
-        drk_i_l[:,j] = (j+1)*x_bar_i_l**j
-        drk_i_r[:,j] = (j+1)*x_bar_i_r**j
+        drk_i_l[:,j] = (j+1)*u_bar_i_l**j/s_l
+        drk_i_r[:,j] = (j+1)*u_bar_i_r**j/s_r
         
     mu1_i_hat_l = np.matmul(drk_i_l,gamma_k1_l[1:])
     mu1_i_hat_r = np.matmul(drk_i_r,gamma_k1_r[1:])
