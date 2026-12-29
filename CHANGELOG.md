@@ -68,6 +68,33 @@
   of bins, without a message, when the scores or the outcome were stored as
   integers, as in many files read with `pandas.read_stata`. Their powers
   overflowed. Integers are now converted to floats.
+- R, Python and Stata: the units of the covariates no longer matter in
+  `rdrobust`, `rdbwselect` and `rdplot`. A covariate was left out, without a
+  message, when another one was tens of millions of times larger, such as a
+  share next to a population. The test for collinearity compared covariates in
+  their own units. Each one is now divided by its size, the root mean square of
+  its values other than 0, and the test uses its residuals from the polynomial.
+  - With two simulated covariates, multiplying one by 1e8 moved the default
+    estimate from 0.563 (0.079) to 0.666 (0.191). It now stays at 0.563 (0.079).
+  - Automatic bandwidths could be rounding error when covariates were collinear
+    within a pilot fit but not in all the data: for example a set of dummies
+    whose omitted category only appears far from the cutoff. They differed
+    between languages and, with repeated scores, with the order of the rows.
+    They no longer do.
+  - When the data do not determine the coefficients of the covariates, as with
+    shares that add up to 1, or with more covariates than observations within
+    `h`, results can change: the solution with the smallest coefficients is now
+    found in those sizes. Other results change only by rounding error.
+  - R: `ginv.tol` is now compared with the mean square of those residuals. The
+    default is still 1e-15.
+  - Python: covariates with small values were dropped as collinear, or stopped
+    `rdrobust` with an error, when their norm was below 1e-5. When covariates
+    are collinear, the last one is now left out, as in R. Which one it was
+    depended on their units, and collinear covariates stored as `float32`,
+    `bool` or small integers could all be kept.
+  - Stata: `covs_drop(invsym)` and `covs_drop(off)` have not changed. Covariates
+    with values below about 1e-11 are still dropped, with a message, by Stata's
+    `_rmcoll`.
 
 ## December 22, 2026 update: R 4.1.5, Python 2.1.4
 

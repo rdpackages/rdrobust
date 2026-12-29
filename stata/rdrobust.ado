@@ -611,10 +611,18 @@ masspoints_found = 0
 		// Set when any pilot fit is not identified (rdrobust_bw returns missing).
 		bw_undef = 0
 
+		// Combinations of the covariates for the pilot fits of order q+1, q and p.
+		Qd_l = rdrobust_covs_pilot(Z_l, X_l, fw_l, c, c_bw, "`kernel'", `q'+1, covs_drop_coll)
+		Qd_r = rdrobust_covs_pilot(Z_r, X_r, fw_r, c, c_bw, "`kernel'", `q'+1, covs_drop_coll)
+		Qb_l = rdrobust_covs_pilot(Z_l, X_l, fw_l, c, c_bw, "`kernel'", `q', covs_drop_coll)
+		Qb_r = rdrobust_covs_pilot(Z_r, X_r, fw_r, c, c_bw, "`kernel'", `q', covs_drop_coll)
+		Qh_l = rdrobust_covs_pilot(Z_l, X_l, fw_l, c, c_bw, "`kernel'", `p', covs_drop_coll)
+		Qh_r = rdrobust_covs_pilot(Z_r, X_r, fw_r, c, c_bw, "`kernel'", `p', covs_drop_coll)
+
 		*** Step 1: d_bw
-		C_d_l = rdrobust_bw(Y_l, X_l, T_l, Z_l, C_l, fw_l, c=c, o=`q'+1, nu=`q'+1, o_B=`q'+2, h_V=c_bw, h_B=range_l*(1+sqrt(epsilon(1))), 0, "`vce_select'", `nnmatch', "`kernel'", dups_l, dupsid_l, covs_drop_coll, "`cr_method'", vcache_l)
+		C_d_l = rdrobust_bw(Y_l, X_l, T_l, Z_l*Qd_l, C_l, fw_l, c=c, o=`q'+1, nu=`q'+1, o_B=`q'+2, h_V=c_bw, h_B=range_l*(1+sqrt(epsilon(1))), 0, "`vce_select'", `nnmatch', "`kernel'", dups_l, dupsid_l, covs_drop_coll, "`cr_method'", vcache_l)
 		bw_undef = max((bw_undef, hasmissing(C_d_l[1..3])))
-		C_d_r = rdrobust_bw(Y_r, X_r, T_r, Z_r, C_r, fw_r, c=c, o=`q'+1, nu=`q'+1, o_B=`q'+2, h_V=c_bw, h_B=range_r*(1+sqrt(epsilon(1))), 0, "`vce_select'", `nnmatch', "`kernel'", dups_r, dupsid_r, covs_drop_coll, "`cr_method'", vcache_r)
+		C_d_r = rdrobust_bw(Y_r, X_r, T_r, Z_r*Qd_r, C_r, fw_r, c=c, o=`q'+1, nu=`q'+1, o_B=`q'+2, h_V=c_bw, h_B=range_r*(1+sqrt(epsilon(1))), 0, "`vce_select'", `nnmatch', "`kernel'", dups_r, dupsid_r, covs_drop_coll, "`cr_method'", vcache_r)
 		bw_undef = max((bw_undef, hasmissing(C_d_r[1..3])))
 		if (C_d_l[1]==0 | C_d_l[2]==0 | C_d_r[1]==0 | C_d_r[2]==0 |C_d_l[1]==. | C_d_l[2]==. | C_d_l[3]==. |C_d_r[1]==. | C_d_r[2]==. | C_d_r[3]==.) printf("{err}Not enough variability to compute the preliminary bandwidth. Consider using option {cmd:stdvars(on)} (now the default) to standardize the running variable before bandwidth selection; or check for mass points with {cmd:masspoints(check)}.\n")
 	
@@ -632,10 +640,10 @@ masspoints_found = 0
 				d_bw_r = max((d_bw_r, bw_min_r))
 			}
 			* Bias bw
-			C_b_l  = rdrobust_bw(Y_l, X_l, T_l, Z_l, C_l, fw_l, c=c, o=`q', nu=`p'+1, o_B=`q'+1, h_V=c_bw, h_B=d_bw_l, `scaleregul', "`vce_select'", `nnmatch', "`kernel'", dups_l, dupsid_l, covs_drop_coll, "`cr_method'", vcache_l)
+			C_b_l  = rdrobust_bw(Y_l, X_l, T_l, Z_l*Qb_l, C_l, fw_l, c=c, o=`q', nu=`p'+1, o_B=`q'+1, h_V=c_bw, h_B=d_bw_l, `scaleregul', "`vce_select'", `nnmatch', "`kernel'", dups_l, dupsid_l, covs_drop_coll, "`cr_method'", vcache_l)
 			bw_undef = max((bw_undef, hasmissing(C_b_l[1..3])))
 			b_bw_l = (  (C_b_l[1]              /   (C_b_l[2]^2 + `scaleregul'*C_b_l[3])))^C_b_l[4]
-			C_b_r  = rdrobust_bw(Y_r, X_r, T_r, Z_r, C_r, fw_r, c=c, o=`q', nu=`p'+1, o_B=`q'+1, h_V=c_bw, h_B=d_bw_r, `scaleregul', "`vce_select'", `nnmatch', "`kernel'", dups_r, dupsid_r, covs_drop_coll, "`cr_method'", vcache_r)
+			C_b_r  = rdrobust_bw(Y_r, X_r, T_r, Z_r*Qb_r, C_r, fw_r, c=c, o=`q', nu=`p'+1, o_B=`q'+1, h_V=c_bw, h_B=d_bw_r, `scaleregul', "`vce_select'", `nnmatch', "`kernel'", dups_r, dupsid_r, covs_drop_coll, "`cr_method'", vcache_r)
 			bw_undef = max((bw_undef, hasmissing(C_b_r[1..3])))
 			b_bw_r = (  (C_b_r[1]              /   (C_b_r[2]^2 + `scaleregul'*C_b_r[3])))^C_b_r[4]
 			if  ("`bwrestrict'"=="on") {
@@ -643,10 +651,10 @@ masspoints_found = 0
 			b_bw_r = min((b_bw_r, range_r))
 			}
 			* Main bw
-			C_h_l  = rdrobust_bw(Y_l, X_l, T_l, Z_l, C_l, fw_l, c=c, o=`p', nu=`deriv', o_B=`q', h_V=c_bw, h_B=b_bw_l, `scaleregul', "`vce_select'", `nnmatch', "`kernel'", dups_l, dupsid_l, covs_drop_coll, "`cr_method'", vcache_l)
+			C_h_l  = rdrobust_bw(Y_l, X_l, T_l, Z_l*Qh_l, C_l, fw_l, c=c, o=`p', nu=`deriv', o_B=`q', h_V=c_bw, h_B=b_bw_l, `scaleregul', "`vce_select'", `nnmatch', "`kernel'", dups_l, dupsid_l, covs_drop_coll, "`cr_method'", vcache_l)
 			bw_undef = max((bw_undef, hasmissing(C_h_l[1..3])))
 			h_bw_l = (  (C_h_l[1]              /   (C_h_l[2]^2 + `scaleregul'*C_h_l[3])))^C_h_l[4]
-			C_h_r  = rdrobust_bw(Y_r, X_r, T_r, Z_r, C_r, fw_r, c=c, o=`p', nu=`deriv', o_B=`q', h_V=c_bw, h_B=b_bw_r, `scaleregul', "`vce_select'", `nnmatch', "`kernel'", dups_r, dupsid_r, covs_drop_coll, "`cr_method'", vcache_r)
+			C_h_r  = rdrobust_bw(Y_r, X_r, T_r, Z_r*Qh_r, C_r, fw_r, c=c, o=`p', nu=`deriv', o_B=`q', h_V=c_bw, h_B=b_bw_r, `scaleregul', "`vce_select'", `nnmatch', "`kernel'", dups_r, dupsid_r, covs_drop_coll, "`cr_method'", vcache_r)
 			bw_undef = max((bw_undef, hasmissing(C_h_r[1..3])))
 			h_bw_r = (  (C_h_r[1]              /   (C_h_r[2]^2 + `scaleregul'*C_h_r[3])))^C_h_r[4]
 			if  ("`bwrestrict'"=="on") {
@@ -662,16 +670,16 @@ masspoints_found = 0
 			if  ("`bwrestrict'"=="on")  d_bw_s = min((d_bw_s, bw_max))
 			if (bwcheck > 0) d_bw_s = max((d_bw_s, bw_min_l, bw_min_r))		
 			* Bias bw
-			C_b_l  = rdrobust_bw(Y_l, X_l, T_l, Z_l, C_l, fw_l, c=c, o=`q', nu=`p'+1, o_B=`q'+1, h_V=c_bw, h_B=d_bw_s, `scaleregul', "`vce_select'", `nnmatch', "`kernel'", dups_l, dupsid_l, covs_drop_coll, "`cr_method'", vcache_l)
+			C_b_l  = rdrobust_bw(Y_l, X_l, T_l, Z_l*Qb_l, C_l, fw_l, c=c, o=`q', nu=`p'+1, o_B=`q'+1, h_V=c_bw, h_B=d_bw_s, `scaleregul', "`vce_select'", `nnmatch', "`kernel'", dups_l, dupsid_l, covs_drop_coll, "`cr_method'", vcache_l)
 			bw_undef = max((bw_undef, hasmissing(C_b_l[1..3])))
-			C_b_r  = rdrobust_bw(Y_r, X_r, T_r, Z_r, C_r, fw_r, c=c, o=`q', nu=`p'+1, o_B=`q'+1, h_V=c_bw, h_B=d_bw_s, `scaleregul', "`vce_select'", `nnmatch', "`kernel'", dups_r, dupsid_r, covs_drop_coll, "`cr_method'", vcache_r)
+			C_b_r  = rdrobust_bw(Y_r, X_r, T_r, Z_r*Qb_r, C_r, fw_r, c=c, o=`q', nu=`p'+1, o_B=`q'+1, h_V=c_bw, h_B=d_bw_s, `scaleregul', "`vce_select'", `nnmatch', "`kernel'", dups_r, dupsid_r, covs_drop_coll, "`cr_method'", vcache_r)
 			bw_undef = max((bw_undef, hasmissing(C_b_r[1..3])))
 			b_bw_s = ( ((C_b_l[1] + C_b_r[1])  /  ((C_b_r[2] + C_b_l[2])^2 + `scaleregul'*(C_b_r[3]+C_b_l[3]))))^C_b_l[4]
 			if  ("`bwrestrict'"=="on") b_bw_s = min((b_bw_s, bw_max))
 			* Main bw
-			C_h_l  = rdrobust_bw(Y_l, X_l, T_l, Z_l, C_l, fw_l, c=c, o=`p', nu=`deriv', o_B=`q', h_V=c_bw, h_B=b_bw_s, `scaleregul', "`vce_select'", `nnmatch', "`kernel'", dups_l, dupsid_l, covs_drop_coll, "`cr_method'", vcache_l)
+			C_h_l  = rdrobust_bw(Y_l, X_l, T_l, Z_l*Qh_l, C_l, fw_l, c=c, o=`p', nu=`deriv', o_B=`q', h_V=c_bw, h_B=b_bw_s, `scaleregul', "`vce_select'", `nnmatch', "`kernel'", dups_l, dupsid_l, covs_drop_coll, "`cr_method'", vcache_l)
 			bw_undef = max((bw_undef, hasmissing(C_h_l[1..3])))
-			C_h_r  = rdrobust_bw(Y_r, X_r, T_r, Z_r, C_r, fw_r, c=c, o=`p', nu=`deriv', o_B=`q', h_V=c_bw, h_B=b_bw_s, `scaleregul', "`vce_select'", `nnmatch', "`kernel'", dups_r, dupsid_r, covs_drop_coll, "`cr_method'", vcache_r)
+			C_h_r  = rdrobust_bw(Y_r, X_r, T_r, Z_r*Qh_r, C_r, fw_r, c=c, o=`p', nu=`deriv', o_B=`q', h_V=c_bw, h_B=b_bw_s, `scaleregul', "`vce_select'", `nnmatch', "`kernel'", dups_r, dupsid_r, covs_drop_coll, "`cr_method'", vcache_r)
 			bw_undef = max((bw_undef, hasmissing(C_h_r[1..3])))
 			h_bw_s = ( ((C_h_l[1] + C_h_r[1])  /  ((C_h_r[2] + C_h_l[2])^2 + `scaleregul'*(C_h_r[3] + C_h_l[3]))))^C_h_l[4]
 			if  ("`bwrestrict'"=="on") h_bw_s = min((h_bw_s, bw_max))
@@ -685,17 +693,17 @@ masspoints_found = 0
 			
 			if (bwcheck > 0) d_bw_d = max((d_bw_d, bw_min_l, bw_min_r))		
 			* Bias bw
-			C_b_l  = rdrobust_bw(Y_l, X_l, T_l, Z_l, C_l, fw_l, c=c, o=`q', nu=`p'+1, o_B=`q'+1, h_V=c_bw, h_B=d_bw_d, `scaleregul', "`vce_select'", `nnmatch', "`kernel'", dups_l, dupsid_l, covs_drop_coll, "`cr_method'", vcache_l)
+			C_b_l  = rdrobust_bw(Y_l, X_l, T_l, Z_l*Qb_l, C_l, fw_l, c=c, o=`q', nu=`p'+1, o_B=`q'+1, h_V=c_bw, h_B=d_bw_d, `scaleregul', "`vce_select'", `nnmatch', "`kernel'", dups_l, dupsid_l, covs_drop_coll, "`cr_method'", vcache_l)
 			bw_undef = max((bw_undef, hasmissing(C_b_l[1..3])))
-			C_b_r  = rdrobust_bw(Y_r, X_r, T_r, Z_r, C_r, fw_r, c=c, o=`q', nu=`p'+1, o_B=`q'+1, h_V=c_bw, h_B=d_bw_d, `scaleregul', "`vce_select'", `nnmatch', "`kernel'", dups_r, dupsid_r, covs_drop_coll, "`cr_method'", vcache_r)
+			C_b_r  = rdrobust_bw(Y_r, X_r, T_r, Z_r*Qb_r, C_r, fw_r, c=c, o=`q', nu=`p'+1, o_B=`q'+1, h_V=c_bw, h_B=d_bw_d, `scaleregul', "`vce_select'", `nnmatch', "`kernel'", dups_r, dupsid_r, covs_drop_coll, "`cr_method'", vcache_r)
 			bw_undef = max((bw_undef, hasmissing(C_b_r[1..3])))
 			b_bw_d = ( ((C_b_l[1] + C_b_r[1])  /  ((C_b_r[2] - C_b_l[2])^2 + `scaleregul'*(C_b_r[3] + C_b_l[3]))))^C_b_l[4]
 			if  ("`bwrestrict'"=="on") b_bw_d = min((b_bw_d, bw_max))
 			
 			* Main bw
-			C_h_l  = rdrobust_bw(Y_l, X_l, T_l, Z_l, C_l, fw_l, c=c, o=`p', nu=`deriv', o_B=`q', h_V=c_bw, h_B=b_bw_d, `scaleregul', "`vce_select'", `nnmatch', "`kernel'", dups_l, dupsid_l, covs_drop_coll, "`cr_method'", vcache_l)
+			C_h_l  = rdrobust_bw(Y_l, X_l, T_l, Z_l*Qh_l, C_l, fw_l, c=c, o=`p', nu=`deriv', o_B=`q', h_V=c_bw, h_B=b_bw_d, `scaleregul', "`vce_select'", `nnmatch', "`kernel'", dups_l, dupsid_l, covs_drop_coll, "`cr_method'", vcache_l)
 			bw_undef = max((bw_undef, hasmissing(C_h_l[1..3])))
-			C_h_r  = rdrobust_bw(Y_r, X_r, T_r, Z_r, C_r, fw_r, c=c, o=`p', nu=`deriv', o_B=`q', h_V=c_bw, h_B=b_bw_d, `scaleregul', "`vce_select'", `nnmatch', "`kernel'", dups_r, dupsid_r, covs_drop_coll, "`cr_method'", vcache_r)
+			C_h_r  = rdrobust_bw(Y_r, X_r, T_r, Z_r*Qh_r, C_r, fw_r, c=c, o=`p', nu=`deriv', o_B=`q', h_V=c_bw, h_B=b_bw_d, `scaleregul', "`vce_select'", `nnmatch', "`kernel'", dups_r, dupsid_r, covs_drop_coll, "`cr_method'", vcache_r)
 			bw_undef = max((bw_undef, hasmissing(C_h_r[1..3])))
 			h_bw_d = ( ((C_h_l[1] + C_h_r[1])  /  ((C_h_r[2] - C_h_l[2])^2 + `scaleregul'*(C_h_r[3] + C_h_l[3]))))^C_h_l[4]
 			if  ("`bwrestrict'"=="on") h_bw_d = min((h_bw_d, bw_max))
@@ -947,7 +955,7 @@ masspoints_found = 0
 			ZWY_p = ZWY_p_r + ZWY_p_l
 			if ("`covs_drop_coll'"=="0") gamma_p = cholinv(ZWZ_p)*ZWY_p
 			if ("`covs_drop_coll'"=="1") gamma_p =  invsym(ZWZ_p)*ZWY_p
-			if ("`covs_drop_coll'"=="2") gamma_p =    pinv(ZWZ_p)*ZWY_p
+			if ("`covs_drop_coll'"=="2") gamma_p = rdrobust_covs_coef(rdrobust_covs_net(D_l, R_p_l, W_h_l, invG_p_l) \ rdrobust_covs_net(D_r, R_p_r, W_h_r, invG_p_r), eZ_l \ eZ_r, W_h_l \ W_h_r)
 	
 			s_Y = (1 \  -gamma_p[,1])
 			
@@ -1456,4 +1464,74 @@ masspoints_found = 0
 	* and subsequent mata: statements do not update _rc on success.
 	capture local _rc_ok = 0
 
+end
+
+* Covariates. The functions with the same names in rdbwselect.ado and rdplot.ado are the same.
+mata:
+// Residuals of the columns of D from the polynomial R, times the square root of the
+// weights. The second pass takes out what rounding left in the first.
+real matrix rdrobust_covs_net(real matrix D, real matrix R, real colvector W, real matrix invG)
+{
+	real scalar i
+	real matrix E
+
+	E = D
+	for (i=1; i<=2; i++) E = E - R*(invG*quadcross(R, W, E))
+	return(E:*sqrt(W))
+}
+
+// Combinations T of the covariates Z that a fit can use: E*T is orthonormal, where E is
+// rdrobust_covs_net() of Z. Each covariate is divided by its size, the root mean square
+// of its values other than 0, so that none is left out because of its units. A
+// combination is not used if its mean square net of the polynomial is up to 1e-15. With
+// collinear covariates rounding leaves far less than that there, but more in Z'WZ net of
+// the polynomial.
+real matrix rdrobust_covs_comb(real matrix E, real matrix Z, real colvector W)
+{
+	real rowvector size
+	real colvector s, k
+	real matrix A, U, Vt
+
+	size = editmissing(sqrt(quadcolsum(W:*Z:^2):/quadcolsum(W:*(Z:!=0))), 1)
+	size = size + (size:==0)
+	A = E:/size
+	if (rows(A)<cols(A)) A = A \ J(cols(A)-rows(A), cols(A), 0)
+	svd(A, U, s, Vt)
+	k = selectindex(s:^2:>1e-15*quadsum(W))
+	return(length(k) ? Vt[k,]':/size':/s[k]' : J(cols(Z), 1, 0))
+}
+
+// Coefficients of the covariates Z, where E is rdrobust_covs_net() of the outcome, the
+// treatment (if fuzzy) and Z.
+real matrix rdrobust_covs_coef(real matrix E, real matrix Z, real colvector W)
+{
+	real scalar d
+	real matrix T
+
+	d = cols(E) - cols(Z)
+	T = rdrobust_covs_comb(E[,(d+1)..cols(E)], Z, W)
+	return(T*quadcross(E[,(d+1)..cols(E)]*T, E[,1..d]))
+}
+
+// Combinations of the covariates for rdrobust_bw(), which finds their coefficients in
+// the window h with a polynomial of order o. With covs_drop(pinv), those that this fit
+// can use; otherwise, the covariates as they are.
+real matrix rdrobust_covs_pilot(real matrix Z, real colvector X, real colvector fw, real scalar c, real scalar h, string scalar kernel, real scalar o, real scalar drop)
+{
+	real scalar j
+	real colvector W, i, u
+	real matrix R, G
+
+	if (rows(Z)==1 | drop!=2) return(I(cols(Z)))
+	W = rdrobust_kweight(X, c, h, kernel)
+	if (length(fw)>1) W = fw:*W
+	i = selectindex(W:>0)
+	W = W[i]
+	u = (X[i]:-c)/h
+	R = J(length(i), o+1, 1)
+	for (j=2; j<=o+1; j++) R[,j] = R[,j-1]:*u
+	G = cholinv(quadcross(R, W, R))
+	if (hasmissing(G)) G = pinv(quadcross(R, W, R))
+	return(rdrobust_covs_comb(rdrobust_covs_net(Z[i,], R, W, G), Z[i,], W))
+}
 end

@@ -960,7 +960,8 @@ def rdrobust(y, x, c = None, fuzzy = None, deriv = None,
         if covs_drop_coll == 0:
             gamma_p = np.matmul(inv_chol(ZWZ_p),ZWY_p)
         elif covs_drop_coll == 1:
-            gamma_p = np.matmul(np.linalg.pinv(ZWZ_p),ZWY_p)
+            gamma_p = covs_coef(np.vstack((covs_net(D_l, R_p_l, W_h_l, invG_p_l), covs_net(D_r, R_p_r, W_h_r, invG_p_r))),
+                                np.vstack((eZ_l, eZ_r)), np.vstack((W_h_l, W_h_r)))
         s_Y = (np.hstack([1,-gamma_p[:,0]])).reshape(-1,1)
         
         if fuzzy is None:

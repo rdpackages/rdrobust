@@ -465,7 +465,8 @@ def rdplot(y, x, c = 0, p = 4, nbins = None, binselect = "esmv", scale = None,
         if covs_drop_coll == 0:
             gamma_p = np.matmul(inv_chol(ZWZ_p),ZWY_p)
         elif covs_drop_coll == 1:
-            gamma_p = np.matmul(np.linalg.pinv(ZWZ_p),ZWY_p)
+            gamma_p = covs_coef(np.vstack((covs_net(D_l, R_p_l, W_h_l, invG_p_l), covs_net(D_r, R_p_r, W_h_r, invG_p_r))),
+                                np.vstack((z_l, z_r)), np.vstack((W_h_l, W_h_r)))
         s_Y = (np.hstack([1,-gamma_p[:,0]])).reshape(-1,1)
         gamma_p1_l = (np.matmul(s_Y.T,(beta_p_l).T)).T.reshape(-1)
         gamma_p1_r = (np.matmul(s_Y.T,(beta_p_r).T)).T.reshape(-1)

@@ -13,7 +13,7 @@ import pandas as pd
 import math
 import io
 from contextlib import redirect_stdout
-from scipy.linalg import qr, cho_factor, cho_solve
+from scipy.linalg import cho_factor, cho_solve
 
 try:
     from numba import njit
@@ -646,24 +646,52 @@ def qrXXinv(x):
 def complete_cases(x):
     return np.all(np.invert(np.isnan(x)), axis = 1)
 
-def covs_drop_fun(z, tol=1e-5):
-    """Drop collinear columns from `z`.
+def covs_drop_fun(z, tol=1e-7):
+    """Drop collinear columns from `z`, taking them in order as R does: those
+    that keep up to `tol` of their norm net of the columns before them. The
+    units do not matter.
 
-    Fast path (the common case): if `z` is full column rank, return it
-    unchanged. We detect this via numpy's QR (orders of magnitude faster
-    than scipy's column-pivoted QR for tall-thin matrices), checking for
-    near-zero diagonal entries in R.
-
-    Slow path (rank-deficient z): fall back to scipy's column-pivoted QR
-    so we can identify which specific columns to drop.
+    The triangular factor `r` of `z` is small and its columns have the same
+    norms and cross products. numpy's QR is orders of magnitude faster than
+    scipy's column-pivoted QR for tall-thin matrices.
     """
-    q, r = np.linalg.qr(z)
-    diag_abs = np.abs(np.diagonal(r))
-    if np.all(diag_abs > tol):
-        return z
-    q, r, pivot = qr(a=z, pivoting=True)
-    keep = pivot[np.abs(np.diagonal(r)) > tol]
-    return z[:, keep]
+    r = np.linalg.qr(np.asarray(z, dtype=float), mode="r")
+    q, keep = np.zeros((len(r),0)), []
+    for j in range(ncol(r)):
+        e = r[:,j]
+        for _ in range(2):
+            e = e - np.matmul(q,np.matmul(q.T,e))
+        if np.linalg.norm(e) > tol*np.linalg.norm(r[:,j]):
+            q = np.column_stack((q,e/np.linalg.norm(e)))
+            keep.append(j)
+    return z if len(keep) == ncol(z) else z[:,keep]
+
+def covs_net(D, R, W, invG):
+    """Residuals of the columns of `D` from the polynomial `R`, times the square
+    root of the weights. The second pass takes out what rounding left in the
+    first."""
+    W = W.reshape(-1,1)
+    for _ in range(2):
+        D = D - np.matmul(R,np.matmul(invG,crossprod(R*W,D)))
+    return D*np.sqrt(W)
+
+def covs_coef(E, Z, W, tol=1e-15):
+    """Coefficients of the covariates `Z`, from `E` = covs_net() of the outcome,
+    the treatment (if fuzzy) and `Z`.
+
+    Each covariate is divided by its size, the root mean square of its values
+    other than 0, so that none is left out because of its units. A combination of
+    covariates gets no coefficient if its mean square net of the polynomial is up
+    to `tol`. With collinear covariates rounding leaves far less than that there,
+    but more in Z'WZ net of the polynomial.
+    """
+    W  = W.reshape(-1,1)
+    dY = ncol(E) - ncol(Z)
+    size = np.sqrt(np.sum(W*Z*Z, axis=0)/np.maximum(np.sum(W*(Z!=0), axis=0), np.finfo(float).tiny))
+    size[size==0] = 1
+    u, d, vt = np.linalg.svd(E[:,dY:]/size, full_matrices=False)
+    keep = d**2 > tol*np.sum(W)
+    return np.matmul(vt[keep,:].T/size.reshape(-1,1), crossprod(u[:,keep],E[:,:dY])/d[keep].reshape(-1,1))
     
 def rdrobust_kweight(X, c, h, kernel):
     
@@ -897,7 +925,7 @@ def _rdrobust_bw_Vfit(Y, X, T, Z, C, W, c, o, nu, h_V,
         ZWZ = ZWD[:,colsZ] - UiGU[:,colsZ]
         ZWY = ZWD[:,:(1+dT)] - UiGU[:,:(1+dT)]
         if covs_drop_coll == 1:
-            gamma = np.matmul(np.linalg.pinv(ZWZ),ZWY)
+            gamma = covs_coef(covs_net(D_V, R_V, eW, invG_V), eZ, eW)
         else:
             gamma = np.matmul(inv_chol(ZWZ),ZWY)
         s = np.append(1, -gamma[:,0])

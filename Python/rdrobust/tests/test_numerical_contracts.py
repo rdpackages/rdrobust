@@ -7,6 +7,7 @@ from scipy.linalg import fractional_matrix_power
 
 from rdrobust import rdbwselect, rdplot, rdrobust
 from rdrobust.datasets import rdrobust_RDsenate
+from rdrobust.funs import covs_drop_fun
 
 
 def senate_covariate_data():
@@ -318,3 +319,32 @@ def test_rdplot_with_float32_scores_and_a_numpy_integer_cutoff():
         expected = rdplot(y, x, p=8, hide=True)
         result = rdplot(y, x.astype("float32"), c=np.int64(0), p=8, hide=True)
     np.testing.assert_allclose(result.vars_poly, expected.vars_poly, rtol=1e-8)
+
+
+@pytest.mark.parametrize("units", [(1, 1, 1, 1), (1, 1, 1, 1e8), (1e-8, 1, 1e4, 1), (1e-9, 1e-9, 1e-9, 1e-9)])
+def test_the_units_of_the_covariates_do_not_matter(units):
+    # A covariate was left out, without a message, when another one was tens of
+    # millions of times larger. Expected values from 60-digit arithmetic. The three
+    # dummies add up to 1 on the left, except far from the cutoff.
+    i = np.arange(1, 1001)
+    x = (i - 500.5) / 500
+    none = (i % 5 == 0) & ((x > 0) | (x < -0.6))
+    covs = np.column_stack([(i % 3 == j) & ~none for j in range(3)] + [np.sin(i**2)])
+    y = 1 + x + 0.5 * (x >= 0) + covs @ [0.3, 0.5, 0.4, 0.8] + 0.5 * np.cos(i**2 / 3)
+    est = rdrobust(y, x, covs=covs * units)
+    with contextlib.redirect_stdout(io.StringIO()):
+        fit = rdplot(y, x, covs=covs * units, hide=True)
+    np.testing.assert_allclose(
+        [est.bws.iloc[0, 0], est.coef.iloc[0, 0], est.se.iloc[2, 0], *fit.coef.iloc[0]],
+        [0.226690518331, 0.493946438308, 0.129892454751, 1.17845321861, 1.57057689214],
+        rtol=1e-9,
+    )
+
+
+@pytest.mark.parametrize("units", [1.0, np.array([1, 1, 100, 100, 100])])
+@pytest.mark.parametrize("dtype", ["float64", "float32", "bool"])
+def test_the_units_do_not_decide_which_collinear_covariate_is_left_out(units, dtype):
+    # Two full sets of dummies. As in R, the last one is left out.
+    i = np.arange(1500)
+    covs = np.column_stack([i % 2 == j for j in range(2)] + [i % 3 == j for j in range(3)])
+    np.testing.assert_array_equal(covs_drop_fun((covs * units).astype(dtype)) > 0, covs[:, :4])

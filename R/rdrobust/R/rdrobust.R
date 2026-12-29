@@ -766,7 +766,8 @@ rdrobust = function(y, x, c = NULL, fuzzy = NULL, deriv = NULL,
     ZWZ_p = ZWZ_p_r + ZWZ_p_l
     ZWY_p = ZWY_p_r + ZWY_p_l
     if (covs_drop_coll == 0) gamma_p = chol2inv(chol(ZWZ_p))%*%ZWY_p
-    if (covs_drop_coll == 1) gamma_p = ginv(ZWZ_p, tol = ginv.tol)%*%ZWY_p
+    if (covs_drop_coll == 1) gamma_p = covs_coef(rbind(covs_net(D_l, R_p_l, W_h_l, invG_p_l), covs_net(D_r, R_p_r, W_h_r, invG_p_r)),
+                                                 rbind(eZ_l, eZ_r), c(W_h_l, W_h_r), ginv.tol)
     s_Y = c(1 ,  -gamma_p[,1])
     
     if (is.null(fuzzy)) {
