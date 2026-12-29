@@ -32,6 +32,24 @@
   on the units of the running variable. It now agrees with R and Stata. On the
   Senate data with `q = 3` it was 12.106 and is now 11.417. Results with the
   default `q` are unchanged. Thanks to M-Colley for the fix.
+- Python (PR #36): with an empty bin, `rdplot` reported wrong average and
+  median bin lengths (`bin_avg`, `bin_med`). On the Senate data with
+  `binselect="qsmv"` the average on the right was 2.083 and is now 2.040, as
+  in R. The plot does not change. Thanks to M-Colley for the fix.
+- R (PR #37): `rdplot` could leave observations out of the plot without a
+  message.
+  - With evenly spaced bins, rounding could put the largest score in an extra
+    bin that was not plotted. Thanks to M-Colley for the fix.
+  - With quantile-spaced bins the last bin on a side could be lost, for
+    example with 49, 98 or 103 bins, or `rdplot` stopped with an error.
+  - When `scale` or `nbins` gave a fraction, the last bin on each side was not
+    plotted. On the Senate data with `scale=0.5` this left out 216 of 1,297
+    observations. The number of bins is now rounded, as in Stata.
+- Python: when `scale` or `nbins` gives a fraction, `rdplot` now rounds the
+  number of bins too. It cut the fraction off, so a side could have one bin
+  fewer than in Stata, and it stopped with an error when less than one bin was
+  left. It also stopped with `binselect="es"` or `"qs"` when the outcome was
+  constant on one side. That side now has one bin, as in R.
 
 ## December 22, 2026 update: R 4.1.5, Python 2.1.4
 

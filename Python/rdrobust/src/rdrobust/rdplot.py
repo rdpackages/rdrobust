@@ -657,13 +657,11 @@ def rdplot(y, x, c = 0, p = 4, nbins = None, binselect = "esmv", scale = None,
         J_MV   = J_qs_chk_mv
 
     J_star_l = scale_l*J_star_orig[0]
-    if not np.isnan(J_star_l): J_star_l = int(J_star_l)
     J_star_r = scale_r*J_star_orig[1]
-    if not np.isnan(J_star_r): J_star_r = int(J_star_r)
 
     if nbins is not None:
-        if not np.isnan(J_star_l): J_star_l = int(nbins_l)
-        if not np.isnan(J_star_r): J_star_r = int(nbins_r)
+        J_star_l = nbins_l
+        J_star_r = nbins_r
         binselect_type="manually evenly spaced"
   
     if var_y_l==0.0:
@@ -674,6 +672,10 @@ def rdplot(y, x, c = 0, p = 4, nbins = None, binselect = "esmv", scale = None,
         J_star_r = 1
         print("Warning: not enough variability in the outcome variable above the threshold")
     
+    # Whole numbers of bins, rounded as in R and Stata.
+    J_star_l = max(1, int(np.floor(J_star_l + 0.5)))
+    J_star_r = max(1, int(np.floor(J_star_r + 0.5)))
+
     rscale_l = J_star_l / J_IMSE[0]
     rscale_r = J_star_r / J_IMSE[1]
   
