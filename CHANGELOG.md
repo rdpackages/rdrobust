@@ -105,6 +105,39 @@
   - It had been so since R 4.0.0 and Python 2.0.0. Estimates, conventional
     standard errors and all other calls do not change. `V_rb_l` and `V_rb_r` now
     have `p + 1` rows and columns in that case, as in Stata.
+- Stata: four numerical faults in the compiled library, `lrdrobust.mlib`, which
+  was built again.
+  - Stata 16, `cr2` and `cr3`: when all clusters have the same scores, as in a
+    balanced panel with time as the score, a routine of Mata can return missing
+    values without an error. The conventional `cr2` standard error was then
+    missing. After the changes to `cr2` and `cr3` above, which have been on
+    GitHub since December 28, those clusters were left out without a message
+    instead: `cr2` and `cr3` standard errors were too small, some of them 0, and
+    automatic bandwidths were wrong. That happened in 99 of 648 simulated panels,
+    and in 104 of 188 calls that also had weights, covariates, a fuzzy design,
+    another `b` or `q`, or an automatic bandwidth. It happened rarely with
+    clusters of one observation. StataNow 19.5 has not shown the fault.
+  - Stata 16, many covariates: when many of them are the same inside `h`, such as
+    category by date dummies, another routine of Mata can return wrong numbers.
+    The coefficients of the covariates and the estimates were then wrong, without
+    a message. In simulated calls with 47 to 98 such dummies and `h` given this
+    happened in 4 of 987, with estimates like 1.2e9 instead of 0.70. StataNow 19.5
+    has not shown this fault either.
+  - `rdrobust` stopped with "Invertibility problem" when scores were in large
+    units, such as population or sales, or in very small ones: by default from
+    about 50,000,000 from the cutoff, with `p(2)` from about 300,000 and with
+    `p(3)` from about 30,000. With `stdvars(off)` the automatic bandwidth was
+    wrong, without a message, from about 18,000, 3,000 and 1,000 in turn.
+    Results no longer depend on the units of the scores.
+  - The automatic bandwidth had rounding error when the mean of a covariate was
+    many times its standard deviation, or when a covariate was almost a
+    polynomial in the score. With a mean of 1,000,000 standard deviations and
+    `p(2)`, `h` was 0.330 in Stata 16.1, 0.473 in StataNow 19.5, 0.468 in R and
+    0.346 in Python on the same simulated data. It is now 0.383 in all of them:
+    the change to covariates above corrected R and Python. `covs_drop(invsym)`
+    and `covs_drop(off)` do not change.
+  - Other results do not change. With covariates, automatic bandwidths move by
+    rounding error.
 
 ## December 22, 2026 update: R 4.1.5, Python 2.1.4
 

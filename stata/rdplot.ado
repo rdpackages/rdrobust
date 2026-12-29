@@ -15,7 +15,7 @@ program define rdplot, eclass
 	if (`"`options'"' != "") di as text `"Note: option(s) `options' not recognized by rdplot and ignored. Twoway options go in graph_options()."'
 
 	marksample touse
-	capture mata: mata describe rdrobust_kweight()
+	capture mata: mata describe rdrobust_cholinv()
 	if _rc quietly mata: mata mlib index
 
 	* Snapshot Mata externals so we can drop only the variables WE create,
@@ -323,16 +323,8 @@ program define rdplot, eclass
 			wh_l = fw_l:*wh_l;	wh_r = fw_r:*wh_r
 		}	
 		
-		invG_p_l  = cross(rp_l, wh_l, rp_l)
-		invG_p_r  = cross(rp_r, wh_r, rp_r)
-
-		* cholinv() returns missing values when the diagonal has numbers of very
-		* different size, as with scores in large or small units. Powers of 16 bring
-		* it near 1 here, and add no rounding.
-		sp_l = 16:^(-round(ln(diagonal(invG_p_l))/ln(256)))
-		sp_r = 16:^(-round(ln(diagonal(invG_p_r))/ln(256)))
-		invG_p_l  = cholinv(sp_l:*invG_p_l:*sp_l'):*sp_l:*sp_l'
-		invG_p_r  = cholinv(sp_r:*invG_p_r:*sp_r'):*sp_r:*sp_r'
+		invG_p_l  = rdrobust_cholinv(cross(rp_l, wh_l, rp_l))
+		invG_p_r  = rdrobust_cholinv(cross(rp_r, wh_r, rp_r))
 		
 		if ("`covs'"=="") {	
 			gamma_p1_l = invG_p_l*cross(rp_l, wh_l, y_l)	
@@ -999,51 +991,3 @@ end
 
 
  
-
-* Covariates. The functions with the same names in rdrobust.ado and rdbwselect.ado are the same.
-mata:
-// Residuals of the columns of D from the polynomial R, times the square root of the
-// weights. The second pass takes out what rounding left in the first.
-real matrix rdrobust_covs_net(real matrix D, real matrix R, real colvector W, real matrix invG)
-{
-	real scalar i
-	real matrix E
-
-	E = D
-	for (i=1; i<=2; i++) E = E - R*(invG*quadcross(R, W, E))
-	return(E:*sqrt(W))
-}
-
-// Combinations T of the covariates Z that a fit can use: E*T is orthonormal, where E is
-// rdrobust_covs_net() of Z. Each covariate is divided by its size, the root mean square
-// of its values other than 0, so that none is left out because of its units. A
-// combination is not used if its mean square net of the polynomial is up to 1e-15. With
-// collinear covariates rounding leaves far less than that there, but more in Z'WZ net of
-// the polynomial.
-real matrix rdrobust_covs_comb(real matrix E, real matrix Z, real colvector W)
-{
-	real rowvector size
-	real colvector s, k
-	real matrix A, U, Vt
-
-	size = editmissing(sqrt(quadcolsum(W:*Z:^2):/quadcolsum(W:*(Z:!=0))), 1)
-	size = size + (size:==0)
-	A = E:/size
-	if (rows(A)<cols(A)) A = A \ J(cols(A)-rows(A), cols(A), 0)
-	svd(A, U, s, Vt)
-	k = selectindex(s:^2:>1e-15*quadsum(W))
-	return(length(k) ? Vt[k,]':/size':/s[k]' : J(cols(Z), 1, 0))
-}
-
-// Coefficients of the covariates Z, where E is rdrobust_covs_net() of the outcome, the
-// treatment (if fuzzy) and Z.
-real matrix rdrobust_covs_coef(real matrix E, real matrix Z, real colvector W)
-{
-	real scalar d
-	real matrix T
-
-	d = cols(E) - cols(Z)
-	T = rdrobust_covs_comb(E[,(d+1)..cols(E)], Z, W)
-	return(T*quadcross(E[,(d+1)..cols(E)]*T, E[,1..d]))
-}
-end

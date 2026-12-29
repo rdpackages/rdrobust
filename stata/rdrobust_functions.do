@@ -90,6 +90,89 @@ mata mosave rdrobust_kweight(), replace
 end
 
 *************************************************************************************************************************************************************
+capture mata mata drop rdrobust_cholinv()
+mata
+// Inverse of the cross product A. cholinv() returns missing values when the diagonal has
+// numbers of very different size, as with powers of scores in large or small units.
+// Powers of 16 bring it near 1 here, and add no rounding.
+real matrix rdrobust_cholinv(real matrix A)
+{
+	real colvector s
+
+	s = 16:^(-round(ln(diagonal(A))/ln(256)))
+	return(cholinv(s:*A:*s'):*s:*s')
+}
+mata mosave rdrobust_cholinv(), replace
+end
+
+*************************************************************************************************************************************************************
+capture mata mata drop rdrobust_covs_net()
+capture mata mata drop rdrobust_covs_comb()
+capture mata mata drop rdrobust_covs_coef()
+mata
+// Residuals of the columns of D from the polynomial R, times the square root of the
+// weights. The second pass takes out what rounding left in the first.
+real matrix rdrobust_covs_net(real matrix D, real matrix R, real colvector W, real matrix invG)
+{
+	real scalar i
+	real matrix E
+
+	E = D
+	for (i=1; i<=2; i++) E = E - R*(invG*quadcross(R, W, E))
+	return(E:*sqrt(W))
+}
+
+// Combinations T of the covariates Z that a fit can use: E*T is orthonormal, where E is
+// rdrobust_covs_net() of Z. Each covariate is divided by its size, the root mean square
+// of its values other than 0, so that none is left out because of its units. A
+// combination is not used if its mean square net of the polynomial is up to 1e-15. With
+// collinear covariates rounding leaves far less than that there, but more in Z'WZ net of
+// the polynomial.
+real matrix rdrobust_covs_comb(real matrix E, real matrix Z, real colvector W)
+{
+	real rowvector size, l
+	real colvector s, k, z
+	real matrix A, U, V, Vt
+
+	size = editmissing(sqrt(quadcolsum(W:*Z:^2):/quadcolsum(W:*(Z:!=0))), 1)
+	size = size + (size:==0)
+	A = E:/size
+	if (rows(A)<cols(A)) A = A \ J(cols(A)-rows(A), cols(A), 0)
+	svd(A, U, s, Vt)
+	// In Stata 16 svd() can return wrong vectors when many of more than 25 columns are
+	// collinear. Tested on one vector; where it fails, the eigenvectors V of A'A are used,
+	// and A*V is made orthonormal.
+	z = sqrt(1::cols(A))
+	if (norm((Vt'*(Vt*z) - z) \ (Vt'*(s:^2:*(Vt*z)) - quadcross(A, A*z))/quadsum(W)) > 1e-10*norm(z)) {
+		symeigensystem(quadcross(A, A), V=., l=.)
+		if (norm(V*(V'*z) - z) > 1e-10*norm(z)) return(J(cols(Z), 1, .))
+		l = quadcolsum((A*V):^2)
+		k = selectindex(l:>1e-15*quadsum(W))
+		if (length(k)==0) return(J(cols(Z), 1, 0))
+		V = V[,k]:/sqrt(l[k])
+		return((V:/size')*luinv(cholesky(quadcross(A*V, A*V)))')
+	}
+	k = selectindex(s:^2:>1e-15*quadsum(W))
+	return(length(k) ? Vt[k,]':/size':/s[k]' : J(cols(Z), 1, 0))
+}
+
+// Coefficients of the covariates Z, where E is rdrobust_covs_net() of the outcome, the
+// treatment (if fuzzy) and Z.
+real matrix rdrobust_covs_coef(real matrix E, real matrix Z, real colvector W)
+{
+	real scalar d
+	real matrix T
+
+	d = cols(E) - cols(Z)
+	T = rdrobust_covs_comb(E[,(d+1)..cols(E)], Z, W)
+	return(T*quadcross(E[,(d+1)..cols(E)]*T, E[,1..d]))
+}
+mata mosave rdrobust_covs_net(), replace
+mata mosave rdrobust_covs_comb(), replace
+mata mosave rdrobust_covs_coef(), replace
+end
+
+*************************************************************************************************************************************************************
 capture mata mata drop rdrobust_bw()
 mata
 real matrix rdrobust_bw(real matrix Y, real matrix X, real matrix T, real matrix Z, real matrix C, real matrix W, real scalar c, real scalar o, real scalar nu, real scalar o_B, real scalar h_V, real scalar h_B, real scalar scale, string vce, real scalar nnmatch, string kernel, dups, dupsid, covs_drop_coll, | string scalar cr_method, transmorphic vcache)
@@ -141,7 +224,7 @@ real matrix rdrobust_bw(real matrix Y, real matrix X, real matrix T, real matrix
 		u_V_tmp = eX :- c
 		for (j=2; j<=(o+1); j++) R_V[.,j] = R_V[.,j-1] :* u_V_tmp
 	}
-	invG_V = cholinv(quadcross(R_V,eW,R_V))
+	invG_V = rdrobust_cholinv(quadcross(R_V,eW,R_V))
 	if (hasmissing(invG_V)) invG_V = pinv(quadcross(R_V,eW,R_V))
 	e_v = J((o+1),1,0); e_v[nu+1]=1
 	s = 1
@@ -162,7 +245,7 @@ real matrix rdrobust_bw(real matrix Y, real matrix X, real matrix T, real matrix
 		ZWY  = ZWD[,1::1+dT] - UiGU[,1::1+dT] 		
 		if (covs_drop_coll==0) gamma = cholinv(ZWZ)*ZWY
 		if (covs_drop_coll==1) gamma =  invsym(ZWZ)*ZWY
-		if (covs_drop_coll==2) gamma =    pinv(ZWZ)*ZWY
+		if (covs_drop_coll==2) gamma = rdrobust_covs_coef(rdrobust_covs_net(D_V, R_V, eW, invG_V), eZ, eW)
 		s = 1 \ -gamma[,1]
 	}
 	if (rows(C)>1) {
@@ -229,7 +312,7 @@ real matrix rdrobust_bw(real matrix Y, real matrix X, real matrix T, real matrix
 		u_B_tmp = eX :- c
 		for (j=2; j<=(o_B+1); j++) R_B[.,j] = R_B[.,j-1] :* u_B_tmp
 	}
-	invG_B = cholinv(quadcross(R_B,eW,R_B))
+	invG_B = rdrobust_cholinv(quadcross(R_B,eW,R_B))
 	if (hasmissing(invG_B)) invG_B = pinv(quadcross(R_B,eW,R_B))
 	if (dT==1) {
 		eT = T[ind]
@@ -389,8 +472,8 @@ real matrix rdrobust_vce_qq_cluster(
     // ind sorts the rows by cluster, as panelsetup() needs.
 
     real scalar i, j
-    real matrix M, K, B, V, info, Q_o, B_o, B_g
-    real colvector e, W_o, W_g, e_g, f, score
+    real matrix M, K, B, V, info, Q_o, B_o, B_g, A_g, Vt
+    real colvector e, W_o, W_g, e_g, f, score, sv, z
     real rowvector l
 
     // B'W_bB = I, so H_gg = B_g B_g' W_g in any units of x. B and e get a second
@@ -412,6 +495,7 @@ real matrix rdrobust_vce_qq_cluster(
     W_o  = W_b[ind]
     e    = e[ind]
     info = panelsetup(C[ind], 1)
+    z    = sqrt(1::cols(B))
     for (i = 1; i <= rows(info); i++) {
         B_g = panelsubmatrix(B_o, i, info)
         W_g = panelsubmatrix(W_o, i, info)
@@ -419,7 +503,16 @@ real matrix rdrobust_vce_qq_cluster(
         // l: eigenvalues of I - B_g' W_g B_g. If one is 0, the regression has no
         // solution without cluster g. Then e_g is 0 in that direction and takes no
         // adjustment (generalized inverse).
-        symeigensystem(quadcross(B_g, W_g, B_g), V=., l=.)
+        A_g = quadcross(B_g, W_g, B_g)
+        symeigensystem(A_g, V=., l=.)
+        // In Stata 16 this can return missing values with no error, for example when all
+        // clusters have the same scores, and quadcross() below would skip the cluster.
+        // Tested on one vector; svd() gives the same, as no eigenvalue is negative.
+        if (norm((V*(V'*z) - z) \ (V*(l':*(V'*z)) - A_g*z)) > 1e-10) {
+            svd(A_g, V=., sv=., Vt=.)
+            if (hasmissing(sv)) return(J(cols(Q), cols(Q), .))
+            l = sv'
+        }
         l = 1 :- l
         f = J(cols(l), 1, 0)
         for (j = 1; j <= cols(l); j++) {
@@ -508,5 +601,5 @@ end
 * useful for development, but rdrobust.pkg ships lrdrobust.mlib.
 ********************************************************************************
 mata: mata mlib create lrdrobust, replace
-mata: mata mlib add lrdrobust rdrobust_res() rdrobust_kweight() rdrobust_bw() rdrobust_vce() rdrobust_vce_qq_cluster() rdrobust_groupid() rdrobust_median() rdrobust_collapse()
+mata: mata mlib add lrdrobust rdrobust_res() rdrobust_kweight() rdrobust_cholinv() rdrobust_covs_net() rdrobust_covs_comb() rdrobust_covs_coef() rdrobust_bw() rdrobust_vce() rdrobust_vce_qq_cluster() rdrobust_groupid() rdrobust_median() rdrobust_collapse()
 mata: mata mlib index
