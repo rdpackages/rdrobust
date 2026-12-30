@@ -256,7 +256,8 @@ rdplot = function(y, x, c = 0, p = 4, nbins = NULL, binselect = "esmv", scale = 
 	  ZWZ_p = ZWZ_p_r + ZWZ_p_l
 	  ZWY_p = ZWY_p_r + ZWY_p_l
 	  if (covs_drop_coll == 0) gamma_p = chol2inv(chol(ZWZ_p))%*%ZWY_p
-	  if (covs_drop_coll == 1) gamma_p = ginv(ZWZ_p, tol = ginv.tol)%*%ZWY_p
+	  if (covs_drop_coll == 1) gamma_p = covs_coef(rbind(covs_net(D_l, R_p_l, W_h_l, invG_p_l), covs_net(D_r, R_p_r, W_h_r, invG_p_r)),
+	                                               rbind(z_l, z_r), c(W_h_l, W_h_r), ginv.tol)
 	  s_Y = c(1 ,  -gamma_p[,1])
 	  
 	  gamma_p1_l = t(s_Y%*%t(beta_p_l))
@@ -290,24 +291,35 @@ rdplot = function(y, x, c = 0, p = 4, nbins = NULL, binselect = "esmv", scale = 
 	###############################################
 	k=4
   
-  rk_l = outer(x_l, Y = 0:k, FUN = "^")
-  rk_r = outer(x_r, Y = 0:k, FUN = "^")
+  # Fit in u, the scores of each side less their mean, scaled to [-1, 1]: powers
+  # of x lose the digits of the fit when the scores are far from 0.
+  u_l = x_l - mean(x_l)
+  u_r = x_r - mean(x_r)
+  s_l = max(abs(u_l))
+  s_r = max(abs(u_r))
+  if (min(x_l) == max(x_l)) { u_l = 0*u_l; s_l = 1 }
+  if (min(x_r) == max(x_r)) { u_r = 0*u_r; s_r = 1 }
+  u_l = u_l/s_l
+  u_r = u_r/s_r
+
+  rk_l = outer(u_l, Y = 0:k, FUN = "^")
+  rk_r = outer(u_r, Y = 0:k, FUN = "^")
   
   invG_k_l = try(qrXXinv(rk_l),silent=TRUE)
   invG_k_r = try(qrXXinv(rk_r),silent=TRUE)
   
   if (inherits(invG_k_l, "try-error") | inherits(invG_k_r, "try-error")) {
     k = 3
-    rk_l = outer(x_l, Y = 0:k, FUN = "^")
-    rk_r = outer(x_r, Y = 0:k, FUN = "^")
+    rk_l = outer(u_l, Y = 0:k, FUN = "^")
+    rk_r = outer(u_r, Y = 0:k, FUN = "^")
     invG_k_l = try(qrXXinv(rk_l),silent=TRUE)
     invG_k_r = try(qrXXinv(rk_r),silent=TRUE)
   }
 
   if (inherits(invG_k_l, "try-error") | inherits(invG_k_r, "try-error")) {
     k = 2
-    rk_l = outer(x_l, Y = 0:k, FUN = "^")
-    rk_r = outer(x_r, Y = 0:k, FUN = "^")
+    rk_l = outer(u_l, Y = 0:k, FUN = "^")
+    rk_r = outer(u_r, Y = 0:k, FUN = "^")
     invG_k_l = qrXXinv(rk_l)
     invG_k_r = qrXXinv(rk_r)		
   }
@@ -325,8 +337,8 @@ rdplot = function(y, x, c = 0, p = 4, nbins = NULL, binselect = "esmv", scale = 
   drk_l = matrix(NA,n_l,k)
   drk_r = matrix(NA,n_r,k)
   for (j in 1:k) {
-    drk_l[,j] = j*x_l^(j-1)
-    drk_r[,j] = j*x_r^(j-1)
+    drk_l[,j] = j*u_l^(j-1)/s_l
+    drk_r[,j] = j*u_r^(j-1)/s_r
   }
   
   ind_l = order(x_l); ind_r = order(x_r)
@@ -336,20 +348,22 @@ rdplot = function(y, x, c = 0, p = 4, nbins = NULL, binselect = "esmv", scale = 
   dxi_l=(x_i_l[2:n_l]-x_i_l[1:(n_l-1)]); dyi_l=(y_i_l[2:n_l]-y_i_l[1:(n_l-1)])
   dxi_r=(x_i_r[2:n_r]-x_i_r[1:(n_r-1)]); dyi_r=(y_i_r[2:n_r]-y_i_r[1:(n_r-1)])
                 
-  x_bar_i_l = (x_i_l[2:n_l] + x_i_l[1:(n_l-1)]) /2
-  x_bar_i_r = (x_i_r[2:n_r] + x_i_r[1:(n_r-1)]) /2
+  u_i_l = u_l[ind_l]
+  u_i_r = u_r[ind_r]
+  u_bar_i_l = (u_i_l[2:n_l] + u_i_l[1:(n_l-1)])/2
+  u_bar_i_r = (u_i_r[2:n_r] + u_i_r[1:(n_r-1)])/2
                        
   drk_i_l = matrix(NA,n_l-1,k);	rk_i_l  = matrix(NA,n_l-1,(k+1))
   drk_i_r = matrix(NA,n_r-1,k);	rk_i_r  = matrix(NA,n_r-1,(k+1))
                        
   for (j in 1:(k+1)) {
-    rk_i_l[,j] = x_bar_i_l^(j-1)    
-    rk_i_r[,j] = x_bar_i_r^(j-1)
+    rk_i_l[,j] = u_bar_i_l^(j-1)
+    rk_i_r[,j] = u_bar_i_r^(j-1)
   }
                        
   for (j in 1:k) {
-    drk_i_l[,j] = j*x_bar_i_l^(j-1)
-    drk_i_r[,j] = j*x_bar_i_r^(j-1)
+    drk_i_l[,j] = j*u_bar_i_l^(j-1)/s_l
+    drk_i_r[,j] = j*u_bar_i_r^(j-1)/s_r
   }
   
   mu0_i_hat_l = rk_i_l%*%gamma_k1_l

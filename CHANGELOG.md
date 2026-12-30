@@ -50,6 +50,94 @@
   fewer than in Stata, and it stopped with an error when less than one bin was
   left. It also stopped with `binselect="es"` or `"qs"` when the outcome was
   constant on one side. That side now has one bin, as in R.
+- R, Python and Stata: `rdplot` selected a wrong number of bins when the scores
+  were far from 0 compared with their range, as with years. The polynomials
+  behind the selection were fitted in powers of the running variable, which is
+  inaccurate there. They are now fitted in the scores of each side less their
+  mean, scaled to [-1, 1].
+  - With simulated scores from 1960 to 2020 and the cutoff at 1990, the default
+    call gave 28, 6 and 94 bins on the right in R, Python and Stata. It now
+    gives 131 in the three languages.
+  - In Stata the number of bins was also wrong, with any cutoff, when the
+    scores went beyond about 10,000 or stayed below about 0.001.
+- Stata: `rdplot` drew no polynomial fit, without a message, when scores were
+  more than about 10,000 from the cutoff or all within about 0.001 of it. With
+  `covs()`, the covariate coefficients were then wrong, and so was the fit on
+  the other side of the cutoff if it was drawn.
+- Python: `rdplot` could draw a wrong polynomial fit and select a wrong number
+  of bins, without a message, when the scores or the outcome were stored as
+  integers, as in many files read with `pandas.read_stata`. Their powers
+  overflowed. Integers are now converted to floats.
+- R, Python and Stata: the units of the covariates no longer matter in
+  `rdrobust`, `rdbwselect` and `rdplot`. A covariate was left out, without a
+  message, when another one was tens of millions of times larger, such as a
+  share next to a population. The test for collinearity compared covariates in
+  their own units. Each one is now divided by its size, the root mean square of
+  its values other than 0, and the test uses its residuals from the polynomial.
+  - With two simulated covariates, multiplying one by 1e8 moved the default
+    estimate from 0.563 (0.079) to 0.666 (0.191). It now stays at 0.563 (0.079).
+  - Automatic bandwidths could be rounding error when covariates were collinear
+    within a pilot fit but not in all the data: for example a set of dummies
+    whose omitted category only appears far from the cutoff. They differed
+    between languages and, with repeated scores, with the order of the rows.
+    They no longer do.
+  - When the data do not determine the coefficients of the covariates, as with
+    shares that add up to 1, or with more covariates than observations within
+    `h`, results can change: the solution with the smallest coefficients is now
+    found in those sizes. Other results change only by rounding error.
+  - R: `ginv.tol` is now compared with the mean square of those residuals. The
+    default is still 1e-15.
+  - Python: covariates with small values were dropped as collinear, or stopped
+    `rdrobust` with an error, when their norm was below 1e-5. When covariates
+    are collinear, the last one is now left out, as in R. Which one it was
+    depended on their units, and collinear covariates stored as `float32`,
+    `bool` or small integers could all be kept.
+  - Stata: `covs_drop(invsym)` and `covs_drop(off)` have not changed. Covariates
+    with values below about 1e-11 are still dropped, with a message, by Stata's
+    `_rmcoll`.
+- R and Python: with clusters, `b` equal to `h` and `q` above `p + 1`, the robust
+  standard error was wrong, almost always too small, and so were its p-value and
+  interval. `b` equals `h` when only `h` is given and with `rho = 1`. The default
+  `q` is not affected. The standard error was the one of the fit of order `q`,
+  whose estimate is the bias-corrected one only when `q` is `p + 1`.
+  - On the Senate data (clusters by state, `h = 18`, `q = 3`) it was 2.598 and is
+    now 5.908, as in Stata.
+  - It had been so since R 4.0.0 and Python 2.0.0. Estimates, conventional
+    standard errors and all other calls do not change. `V_rb_l` and `V_rb_r` now
+    have `p + 1` rows and columns in that case, as in Stata.
+- Stata: four numerical faults in the compiled library, `lrdrobust.mlib`, which
+  was built again.
+  - Stata 16, `cr2` and `cr3`: when all clusters have the same scores, as in a
+    balanced panel with time as the score, a routine of Mata can return missing
+    values without an error. The conventional `cr2` standard error was then
+    missing. After the changes to `cr2` and `cr3` above, which have been on
+    GitHub since December 28, those clusters were left out without a message
+    instead: `cr2` and `cr3` standard errors were too small, some of them 0, and
+    automatic bandwidths were wrong. That happened in 99 of 648 simulated panels,
+    and in 104 of 188 calls that also had weights, covariates, a fuzzy design,
+    another `b` or `q`, or an automatic bandwidth. It happened rarely with
+    clusters of one observation. StataNow 19.5 has not shown the fault.
+  - Stata 16, many covariates: when many of them are the same inside `h`, such as
+    category by date dummies, another routine of Mata can return wrong numbers.
+    The coefficients of the covariates and the estimates were then wrong, without
+    a message. In simulated calls with 47 to 98 such dummies and `h` given this
+    happened in 4 of 987, with estimates like 1.2e9 instead of 0.70. StataNow 19.5
+    has not shown this fault either.
+  - `rdrobust` stopped with "Invertibility problem" when scores were in large
+    units, such as population or sales, or in very small ones: by default from
+    about 50,000,000 from the cutoff, with `p(2)` from about 300,000 and with
+    `p(3)` from about 30,000. With `stdvars(off)` the automatic bandwidth was
+    wrong, without a message, from about 18,000, 3,000 and 1,000 in turn.
+    Results no longer depend on the units of the scores.
+  - The automatic bandwidth had rounding error when the mean of a covariate was
+    many times its standard deviation, or when a covariate was almost a
+    polynomial in the score. With a mean of 1,000,000 standard deviations and
+    `p(2)`, `h` was 0.330 in Stata 16.1, 0.473 in StataNow 19.5, 0.468 in R and
+    0.346 in Python on the same simulated data. It is now 0.383 in all of them:
+    the change to covariates above corrected R and Python. `covs_drop(invsym)`
+    and `covs_drop(off)` do not change.
+  - Other results do not change. With covariates, automatic bandwidths move by
+    rounding error.
 
 ## December 22, 2026 update: R 4.1.5, Python 2.1.4
 

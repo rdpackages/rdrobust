@@ -15,7 +15,7 @@ program define rdplot, eclass
 	if (`"`options'"' != "") di as text `"Note: option(s) `options' not recognized by rdplot and ignored. Twoway options go in graph_options()."'
 
 	marksample touse
-	capture mata: mata describe rdrobust_kweight()
+	capture mata: mata describe rdrobust_cholinv()
 	if _rc quietly mata: mata mlib index
 
 	* Snapshot Mata externals so we can drop only the variables WE create,
@@ -323,8 +323,8 @@ program define rdplot, eclass
 			wh_l = fw_l:*wh_l;	wh_r = fw_r:*wh_r
 		}	
 		
-		invG_p_l  = cholinv(cross(rp_l, wh_l, rp_l))
-		invG_p_r  = cholinv(cross(rp_r, wh_r, rp_r))
+		invG_p_l  = rdrobust_cholinv(cross(rp_l, wh_l, rp_l))
+		invG_p_r  = rdrobust_cholinv(cross(rp_r, wh_r, rp_r))
 		
 		if ("`covs'"=="") {	
 			gamma_p1_l = invG_p_l*cross(rp_l, wh_l, y_l)	
@@ -353,7 +353,7 @@ program define rdplot, eclass
 					
 			if ("`covs_drop_coll'"=="0") gamma_p = cholinv(ZWZ_p)*ZWY_p
 			if ("`covs_drop_coll'"=="1") gamma_p =  invsym(ZWZ_p)*ZWY_p
-			if ("`covs_drop_coll'"=="2") gamma_p =    pinv(ZWZ_p)*ZWY_p			
+			if ("`covs_drop_coll'"=="2") gamma_p = rdrobust_covs_coef(rdrobust_covs_net(d_l, rp_l, wh_l, invG_p_l) \ rdrobust_covs_net(d_r, rp_r, wh_r, invG_p_r), z_l \ z_r, wh_l \ wh_r)
 				
 			s_Y = (1 \  -gamma_p[,1])
 			gamma_p1_l  = (s_Y'*beta_p_l')'
@@ -390,12 +390,30 @@ program define rdplot, eclass
 		*******************************************************
 		**** Optimal Bins (using polynomial order k) **********
 		*******************************************************
+		* Fit in u, the scores of each side less their mean, scaled to [-1, 1]: powers
+		* of x lose the digits of the fit when the scores are far from 0, and
+		* cholinv() fails when their units are large or small.
+		u_l = x_l:-mean(x_l)
+		u_r = x_r:-mean(x_r)
+		s_l = max(abs(u_l))
+		s_r = max(abs(u_r))
+		if (min(x_l)==max(x_l)) {
+			u_l = J(n_l,1,0)
+			s_l = 1
+		}
+		if (min(x_r)==max(x_r)) {
+			u_r = J(n_r,1,0)
+			s_r = 1
+		}
+		u_l = u_l/s_l
+		u_r = u_r/s_r
+
 		k = 4
 		rk_l = J(n_l,(k+1),.); rk_r = J(n_r,(k+1),.)
 		
 		for (j=1; j<=(k+1); j++) {
-			rk_l[.,j] = x_l:^(j-1)
-			rk_r[.,j] = x_r:^(j-1)
+			rk_l[.,j] = u_l:^(j-1)
+			rk_r[.,j] = u_r:^(j-1)
 		}
 		
 		invG_k_l = cholinv(cross(rk_l,rk_l))
@@ -406,8 +424,8 @@ program define rdplot, eclass
 			rk_l = J(n_l,(k+1),.)
 			rk_r = J(n_r,(k+1),.)
 			for (j=1; j<=(k+1); j++) {
-				rk_l[.,j] = x_l:^(j-1)
-				rk_r[.,j] = x_r:^(j-1)
+				rk_l[.,j] = u_l:^(j-1)
+				rk_r[.,j] = u_r:^(j-1)
 			}
 			invG_k_l = cholinv(cross(rk_l,rk_l))
 			invG_k_r = cholinv(cross(rk_r,rk_r))			
@@ -418,8 +436,8 @@ program define rdplot, eclass
 			rk_l = J(n_l,(k+1),.)
 			rk_r = J(n_r,(k+1),.)
 			for (j=1; j<=(k+1); j++) {
-				rk_l[.,j] = x_l:^(j-1)
-				rk_r[.,j] = x_r:^(j-1)
+				rk_l[.,j] = u_l:^(j-1)
+				rk_r[.,j] = u_r:^(j-1)
 			}
 			invG_k_l = cholinv(cross(rk_l,rk_l))
 			invG_k_r = cholinv(cross(rk_r,rk_r))			
@@ -439,8 +457,8 @@ program define rdplot, eclass
 		drk_l = J(n_l,k,.)
 		drk_r = J(n_r,k,.)
 		for (j=1; j<=k; j++) {
-			drk_l[.,j] = j*x_l:^(j-1)
-			drk_r[.,j] = j*x_r:^(j-1)
+			drk_l[.,j] = j*u_l:^(j-1)/s_l
+			drk_r[.,j] = j*u_r:^(j-1)/s_r
 		}
 		
 	
@@ -449,20 +467,20 @@ program define rdplot, eclass
 	dyi_l=(y_l[2::n_l]-y_l[1::(n_l-1)])
 	dyi_r=(y_r[2::n_r]-y_r[1::(n_r-1)])
 		
-	x_bar_i_l = (x_l[2::n_l]+x_l[1::(n_l-1)])/2
-	x_bar_i_r = (x_r[2::n_r]+x_r[1::(n_r-1)])/2
+	u_bar_i_l = (u_l[2::n_l]+u_l[1::(n_l-1)])/2
+	u_bar_i_r = (u_r[2::n_r]+u_r[1::(n_r-1)])/2
 	
 	drk_i_l = J(n_l-1,k,.);	rk_i_l  = J(n_l-1,(k+1),.)
 	drk_i_r = J(n_r-1,k,.);	rk_i_r  = J(n_r-1,(k+1),.)
 				   
 	for (j=1; j<=(k+1); j++) {
-		rk_i_l[.,j] = x_bar_i_l:^(j-1)
-		rk_i_r[.,j] = x_bar_i_r:^(j-1)
+		rk_i_l[.,j] = u_bar_i_l:^(j-1)
+		rk_i_r[.,j] = u_bar_i_r:^(j-1)
 	}
 	  
 	  for (j=1; j<=k; j++) {
-		drk_i_l[.,j] = j*x_bar_i_l:^(j-1)
-		drk_i_r[.,j] = j*x_bar_i_r:^(j-1)
+		drk_i_l[.,j] = j*u_bar_i_l:^(j-1)/s_l
+		drk_i_r[.,j] = j*u_bar_i_r:^(j-1)/s_r
 	  }
 	  
 	  mu1_i_hat_l = drk_i_l*(gamma_k1_l[2::(k+1)])

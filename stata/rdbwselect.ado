@@ -10,7 +10,7 @@ program define rdbwselect, eclass
 	syntax anything [if] [in] [, c(real 0) fuzzy(string) deriv(real 0) p(string) q(real 0) covs(string) covs_drop(string) kernel(string) weights(string) bwselect(string) vce(string) scaleregul(real 1) all nochecks masspoints(string) bwcheck(real 0) bwrestrict(string) stdvars(string) PRECision(string)]
 
 	marksample touse
-	capture mata: mata describe rdrobust_bw()
+	capture mata: mata describe rdrobust_cholinv()
 	if _rc quietly mata: mata mlib index
 
 	* Snapshot Mata externals so we can drop only the variables WE create,

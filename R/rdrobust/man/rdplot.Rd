@@ -59,7 +59,7 @@ If not specified, the bandwidths are chosen to span the full support of the data
   }}
   \item{covs_eval}{sets the evaluation points for the additional covariates, when included in the estimation. Options are: \code{covs_eval = 0} and \code{covs_eval = "mean"} (default)}
   \item{covs_drop}{if TRUE, it checks for collinear additional covariates and drops them. Default is TRUE.}
-    \item{ginv.tol}{tolerance used to invert matrices involving covariates when \code{covs_drop=TRUE}: directions with singular value below \code{ginv.tol} times the largest are discarded. Default is \code{1e-15}; smaller values can invert numerical noise.}
+    \item{ginv.tol}{tolerance for the covariates when \code{covs_drop=TRUE}. Each covariate is divided by the root mean square of its values other than 0, and combinations of them with a mean square below \code{ginv.tol} net of the polynomial are discarded. Default is \code{1e-15}; smaller values can invert numerical noise.}
   \item{support}{specifies an optional extended support of the running variable to be used in the construction of the bins;  default is the sample range.}
   \item{subset}{an optional vector specifying a subset of observations to be used.}
     \item{masspoints}{checks and controls for repeated observations in the running variable. Options are:

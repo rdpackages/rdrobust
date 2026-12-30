@@ -7,6 +7,7 @@ from scipy.linalg import fractional_matrix_power
 
 from rdrobust import rdbwselect, rdplot, rdrobust
 from rdrobust.datasets import rdrobust_RDsenate
+from rdrobust.funs import covs_drop_fun
 
 
 def senate_covariate_data():
@@ -133,15 +134,18 @@ def test_rdplot_covariates_with_one_bin_on_either_side():
             np.testing.assert_allclose(means, [y[x < 0].mean(), y[x >= 0].mean()])
 
 
-def cr_by_definition(y, x, g, h, b, p, vce):
-    """CR2 and CR3 standard errors by their definitions, without the package internals.
+def cr_by_definition(y, x, g, h, b, p, vce, q=None):
+    """CR1 to CR3 standard errors by their definitions, without the package internals.
 
     An estimate is a sum of a*y, and cluster k enters its variance as
     sum(a*r)**2 over k. CR3: r is the prediction error of the fit without k.
-    CR2: r is (I - H_kk)^(-1/2) e_k. The fit is the one that gives the
-    residuals: order p and h for the conventional standard error, order p + 1
-    and b for the robust one.
+    CR2: r is (I - H_kk)^(-1/2) e_k. CR1: r is e_k, and the sum has a factor for
+    the degrees of freedom. The fit is the one that gives the residuals: order p
+    and h for the conventional standard error, order q (p + 1 by default) and b
+    for the robust one.
     """
+    q = p + 1 if q is None else q
+
     def coefs(R, w):
         return np.linalg.solve(R.T @ (w[:, None]*R), (w[:, None]*R).T)
 
@@ -149,21 +153,29 @@ def cr_by_definition(y, x, g, h, b, p, vce):
         if vce == "cr3":
             return y[j] - R[j] @ (coefs(R[~j], w[~j]) @ y[~j])
         B = coefs(R, w)
+        e = y[j] - R[j] @ (B @ y)
+        if vce == "cr1":
+            return e
         half = fractional_matrix_power(np.eye(j.sum()) - R[j] @ B[:, j], -0.5)
-        return half.real @ (y[j] - R[j] @ (B @ y))
+        return half.real @ e
 
     V = np.zeros(2)
     for side in (x < 0, x >= 0):
         i = side & (np.abs(x) < max(h, b))
-        R_q = x[i, None]**np.arange(p + 2)
+        R_q = x[i, None]**np.arange(q + 1)
         R_p = R_q[:, :p + 1]
         w_h, w_b = (np.maximum(1 - np.abs(x[i])/bw, 0) for bw in (h, b))
         a = coefs(R_p, w_h)[0]
         a_bc = a - np.sum(a*R_q[:, p + 1])*coefs(R_q, w_b)[p + 1]
+        df = 1
+        if vce == "cr1":
+            n = np.array([np.sum(w_h > 0), np.sum(i)])
+            G = np.array([len(np.unique(g[i][w_h > 0])), len(np.unique(g[i]))])
+            df = (n - 1)/(n - 1 - np.array([p, q]))*G/(G - 1)
         for k in np.unique(g[i]):
             j = g[i] == k
-            V += np.array([np.sum(a[j]*adjusted(y[i], R_p, w_h, j)),
-                           np.sum(a_bc[j]*adjusted(y[i], R_q, w_b, j))])**2
+            V += df*np.array([np.sum(a[j]*adjusted(y[i], R_p, w_h, j)),
+                              np.sum(a_bc[j]*adjusted(y[i], R_q, w_b, j))])**2
     return np.sqrt(V)
 
 
@@ -185,6 +197,25 @@ def test_cr2_and_cr3_follow_their_definitions(vce, h, b):
             est = rdrobust(y, x, h=h, b=b, p=p, cluster=g, vce=vce)
             np.testing.assert_allclose(est.se.to_numpy(dtype=float).ravel()[[0, 2]],
                                        cr_by_definition(y, x, g, h, b, p, vce), rtol=1e-8)
+
+
+@pytest.mark.parametrize("b", [0.7, 0.8])
+@pytest.mark.parametrize("vce", ["cr1", "cr2", "cr3"])
+def test_clustered_standard_errors_follow_their_definitions_with_q_above_p_plus_1(vce, b):
+    # With b = h the robust one was that of the fit of order q, another estimate.
+    y, x, g = cluster_data()
+    t = (np.random.default_rng(8).uniform(size=200) < np.where(x >= 0, 0.85, 0.2)) + 0.0
+
+    def check(se, y):
+        np.testing.assert_allclose(se.to_numpy(dtype=float).ravel()[[0, 2]],
+                                   cr_by_definition(y, x, g, 0.7, b, p, vce, q=p + 2), rtol=1e-8)
+
+    for p in (0, 1):
+        opts = dict(h=0.7, b=b, p=p, q=p + 2, cluster=g, vce=vce)
+        check(rdrobust(y, x, **opts).se, y)
+        est = rdrobust(y, x, fuzzy=t, **opts)
+        check(est.se, (y - est.coef.iloc[0, 0]*t)/est.tau_T.iloc[0, 0])
+        check(est.se_T, t)
 
 
 @pytest.mark.parametrize("p", [1, 2])
@@ -269,3 +300,81 @@ def test_rdplot_uses_one_bin_where_the_outcome_is_constant(binselect, expected):
     with contextlib.redirect_stdout(io.StringIO()):
         result = rdplot(y.mask(x < 0, 50.0), x, binselect=binselect, hide=True)
     assert list(result.J) == expected  # as in R
+
+
+@pytest.mark.parametrize(
+    "binselect,expected",
+    [("es", [8, 9]), ("esmvpr", [21, 36]), ("qs", [21, 16]), ("qsmvpr", [29, 50])],
+)
+def test_rdplot_bins_do_not_depend_on_where_the_scores_are(binselect, expected):
+    # Bins on the Senate data from 100-digit arithmetic.
+    y, x, _ = senate_covariate_data()
+    cases = [(x, 0), (x + 5000, 5000)]
+    if binselect in ("qs", "qsmvpr"):
+        # Quantile-spaced bins do not use the distance from the scores to the cutoff.
+        cases.append((x + 5000 * (x >= 0), 5000))
+    for score, c in cases:
+        with contextlib.redirect_stdout(io.StringIO()):
+            result = rdplot(y, score, c=c, p=1, binselect=binselect, hide=True)
+        assert list(result.J) == expected
+
+
+@pytest.mark.parametrize("dtype, unit", [("int8", 2), ("uint8", 2), ("int16", 2), ("int32", 0.1), ("int64", 0.001)])
+def test_rdplot_with_integers_equals_the_plot_with_floats(dtype, unit):
+    # Powers of integers overflow, and so does c + h or c - h in the small types.
+    y, x, _ = senate_covariate_data()
+    y, x = y[y.notna()].round(), (x[y.notna()] / unit).round() + 60
+    c = np.dtype(dtype).type(60)
+    with contextlib.redirect_stdout(io.StringIO()):
+        expected = rdplot(y, x, c=60, h=140 / unit, hide=True)
+        result = rdplot(y.astype("int8"), x.astype(dtype), c=c, h=140 / unit, hide=True)
+    assert list(result.J) == list(expected.J)
+    np.testing.assert_allclose(result.vars_poly, expected.vars_poly, rtol=1e-8)
+
+
+def test_rdplot_keeps_float32_scores_equal_to_the_cutoff_on_its_right():
+    # float32(2.3) is below 2.3: the comparison has to be made in float32.
+    x = np.repeat(np.arange(41), 10) / 10
+    y = x + (x >= 2.3) + np.tile([-0.1, 0.1], 205)
+    with contextlib.redirect_stdout(io.StringIO()):
+        result = rdplot(y, x.astype("float32"), c=2.3, hide=True)
+    assert list(result.N) == [230, 180]
+
+
+def test_rdplot_with_float32_scores_and_a_numpy_integer_cutoff():
+    # The powers of order 8 overflow in float32, not in float64.
+    y, x, _ = senate_covariate_data()
+    x = (1000 * x).round()
+    with contextlib.redirect_stdout(io.StringIO()):
+        expected = rdplot(y, x, p=8, hide=True)
+        result = rdplot(y, x.astype("float32"), c=np.int64(0), p=8, hide=True)
+    np.testing.assert_allclose(result.vars_poly, expected.vars_poly, rtol=1e-8)
+
+
+@pytest.mark.parametrize("units", [(1, 1, 1, 1), (1, 1, 1, 1e8), (1e-8, 1, 1e4, 1), (1e-9, 1e-9, 1e-9, 1e-9)])
+def test_the_units_of_the_covariates_do_not_matter(units):
+    # A covariate was left out, without a message, when another one was tens of
+    # millions of times larger. Expected values from 60-digit arithmetic. The three
+    # dummies add up to 1 on the left, except far from the cutoff.
+    i = np.arange(1, 1001)
+    x = (i - 500.5) / 500
+    none = (i % 5 == 0) & ((x > 0) | (x < -0.6))
+    covs = np.column_stack([(i % 3 == j) & ~none for j in range(3)] + [np.sin(i**2)])
+    y = 1 + x + 0.5 * (x >= 0) + covs @ [0.3, 0.5, 0.4, 0.8] + 0.5 * np.cos(i**2 / 3)
+    est = rdrobust(y, x, covs=covs * units)
+    with contextlib.redirect_stdout(io.StringIO()):
+        fit = rdplot(y, x, covs=covs * units, hide=True)
+    np.testing.assert_allclose(
+        [est.bws.iloc[0, 0], est.coef.iloc[0, 0], est.se.iloc[2, 0], *fit.coef.iloc[0]],
+        [0.226690518331, 0.493946438308, 0.129892454751, 1.17845321861, 1.57057689214],
+        rtol=1e-9,
+    )
+
+
+@pytest.mark.parametrize("units", [1.0, np.array([1, 1, 100, 100, 100])])
+@pytest.mark.parametrize("dtype", ["float64", "float32", "bool"])
+def test_the_units_do_not_decide_which_collinear_covariate_is_left_out(units, dtype):
+    # Two full sets of dummies. As in R, the last one is left out.
+    i = np.arange(1500)
+    covs = np.column_stack([i % 2 == j for j in range(2)] + [i % 3 == j for j in range(3)])
+    np.testing.assert_array_equal(covs_drop_fun((covs * units).astype(dtype)) > 0, covs[:, :4])

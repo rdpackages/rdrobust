@@ -960,7 +960,8 @@ def rdrobust(y, x, c = None, fuzzy = None, deriv = None,
         if covs_drop_coll == 0:
             gamma_p = np.matmul(inv_chol(ZWZ_p),ZWY_p)
         elif covs_drop_coll == 1:
-            gamma_p = np.matmul(np.linalg.pinv(ZWZ_p),ZWY_p)
+            gamma_p = covs_coef(np.vstack((covs_net(D_l, R_p_l, W_h_l, invG_p_l), covs_net(D_r, R_p_r, W_h_r, invG_p_r))),
+                                np.vstack((eZ_l, eZ_r)), np.vstack((W_h_l, W_h_r)))
         s_Y = (np.hstack([1,-gamma_p[:,0]])).reshape(-1,1)
         
         if fuzzy is None:
@@ -1102,10 +1103,11 @@ def rdrobust(y, x, c = None, fuzzy = None, deriv = None,
         ) @ invG_p_r
     )
 
-    # V_rb: when h == b, use q-regression formulation directly (clean CRV2/CRV3).
-    # When h != b with CRV2/CRV3, use Q_q sandwich + q-regression cluster leverage
+    # V_rb: when h == b and q == p+1, the bias-corrected estimate is the estimate of
+    # the q-regression: use its formulation directly (clean CRV2/CRV3).
+    # Otherwise, with CRV2/CRV3, use Q_q sandwich + q-regression cluster leverage
     # (matrix analog of hii_q for HC2/HC3). Otherwise CR1.
-    hb_match = (h_l == b_l) and (h_r == b_r)
+    hb_match = (h_l == b_l) and (h_r == b_r) and (q == p+1)
     if hb_match and (crv3 or crv2):
         sqrtRX_q_l = R_q_l * np.sqrt(W_h_l)
         sqrtRX_q_r = R_q_r * np.sqrt(W_h_r)

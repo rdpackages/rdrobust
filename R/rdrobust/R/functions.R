@@ -343,7 +343,7 @@ rdrobust_bw = function(Y, X, T, Z, C, W, c, o, nu, o_B, h_V, h_B, scale, vce, nn
     ZWZ = ZWD[,colsZ] - UiGU[,colsZ]
     ZWY = ZWD[,1:(1+dT)] - UiGU[,1:(1+dT)]
     if (covs_drop_coll==1) {
-      gamma = ginv(ZWZ, tol=ginv.tol)%*%ZWY
+      gamma = covs_coef(covs_net(D_V, R_V, eW, invG_V), eZ, eW, ginv.tol)
       }
     else {
       gamma = chol2inv(chol(ZWZ))%*%ZWY
@@ -566,6 +566,28 @@ J.fun = function(B,V,n) {ceiling((((2*B)/V)*n)^(1/3))}
     M   <- M + tcrossprod(crossprod(Q[idx, , drop = FALSE], e_g))
   }
   M
+}
+
+# Residuals of the columns of D from the polynomial R, times the square root of
+# the weights. The second pass takes out what rounding left in the first.
+covs_net = function(D, R, W, invG) {
+  for (i in 1:2) D = D - R%*%(invG%*%crossprod(R*W, D))
+  D*sqrt(W)
+}
+
+# Coefficients of the covariates Z, from E = covs_net() of the outcome, the
+# treatment (if fuzzy) and Z. Each covariate is divided by its size, the root
+# mean square of its values other than 0, so that none is left out because of
+# its units. A combination of covariates gets no coefficient if its mean square
+# net of the polynomial is up to tol. With collinear covariates rounding leaves
+# far less than that there, but more in Z'WZ net of the polynomial.
+covs_coef = function(E, Z, W, tol) {
+  y    = 1:(ncol(E) - ncol(Z))
+  size = sqrt(colSums(W*Z^2)/colSums(W*(Z != 0)))
+  size[size %in% c(0, NaN)] = 1
+  S    = svd(sweep(E[,-y,drop=FALSE], 2, size, "/"))
+  keep = S$d^2 > tol*sum(W)
+  unname(S$v[,keep,drop=FALSE]%*%(crossprod(S$u[,keep,drop=FALSE], E[,y,drop=FALSE])/S$d[keep])/size)
 }
 
 covs_drop_fun <- function(z) {

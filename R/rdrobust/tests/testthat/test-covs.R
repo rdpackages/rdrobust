@@ -73,3 +73,21 @@ test_that("covariates are passed through to bandwidth selection", {
   h_0 <- rdbwselect(y = fx$y, x = fx$x)$bws[1, 1]
   expect_false(isTRUE(all.equal(h_c, h_0)))
 })
+
+test_that("the units of the covariates do not matter", {
+  # A covariate was left out, without a message, when another one was tens of
+  # millions of times larger. Expected values from 60-digit arithmetic. The three
+  # dummies add up to 1 on the left, except far from the cutoff.
+  i <- 1:1000
+  x <- (i - 500.5) / 500
+  none <- i %% 5 == 0 & (x > 0 | x < -0.6)
+  Z <- cbind(outer(i %% 3, 0:2, "==") & !none, sin(i^2))
+  y <- 1 + x + 0.5 * (x >= 0) + Z %*% c(0.3, 0.5, 0.4, 0.8) + 0.5 * cos(i^2 / 3)
+  for (u in list(rep(1, 4), c(1, 1, 1, 1e8), c(1e-8, 1, 1e4, 1), rep(1e-9, 4))) {
+    est <- rdrobust(y, x, covs = sweep(Z, 2, u, "*"))
+    expect_equal(c(est$bws[1, 1], est$coef[1], est$se[3]),
+                 c(0.226690518331, 0.493946438308, 0.129892454751), tolerance = 1e-9)
+    fit <- rdplot(y, x, covs = sweep(Z, 2, u, "*"), hide = TRUE)
+    expect_equal(unname(fit$coef[1, ]), c(1.17845321861, 1.57057689214), tolerance = 1e-9)
+  }
+})

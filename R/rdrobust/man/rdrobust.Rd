@@ -47,7 +47,7 @@ Print-control flags \code{detail} and \code{all} moved from \code{rdrobust()} to
     \item a numeric vector, matrix, or data frame: passed through unchanged (backwards compatible).
   }}
   \item{covs_drop}{if TRUE, it checks for collinear additional covariates and drops them. Default is TRUE.}
-  \item{ginv.tol}{tolerance used to invert matrices involving covariates when \code{covs_drop=TRUE}: directions with singular value below \code{ginv.tol} times the largest are discarded. Default is \code{1e-15}; smaller values can invert numerical noise.}
+  \item{ginv.tol}{tolerance for the covariates when \code{covs_drop=TRUE}. Each covariate is divided by the root mean square of its values other than 0, and combinations of them with a mean square below \code{ginv.tol} net of the polynomial are discarded. Default is \code{1e-15}; smaller values can invert numerical noise.}
   \item{kernel}{is the kernel function used to construct the local-polynomial estimator(s). Options are \code{triangular} (default option), \code{epanechnikov} and \code{uniform}.}
   \item{weights}{Nonnegative observation weights multiply the kernel weights. Zero-weight observations are excluded before computing sample counts, selecting bandwidths and fitting the model.}
 

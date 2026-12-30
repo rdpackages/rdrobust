@@ -9,7 +9,7 @@ program define rdrobust, eclass
 	version 16.0
 	syntax anything [if] [in] [, c(real 0) fuzzy(string) deriv(real 0) p(string) q(real 0) h(string) b(string) rho(real 0) covs(string) covs_drop(string) kernel(string) weights(string) bwselect(string) vce(string) level(real 95) all scalepar(real 1) scaleregul(real 1) nochecks nowarnings masspoints(string) bwcheck(real 0) bwrestrict(string) stdvars(string) detail vleverage PRECision(string)]
 	marksample touse
-	capture mata: mata describe rdrobust_bw()
+	capture mata: mata describe rdrobust_cholinv()
 	if _rc quietly mata: mata mlib index
 
 	* Snapshot Mata externals so we can drop only the variables WE create,
@@ -844,8 +844,8 @@ masspoints_found = 0
 		************ Computing RD estimates ********************************************
 		********************************************************************************
 		L_l = quadcross(R_p_l:*W_h_l,u_l:^(`p'+1)); L_r = quadcross(R_p_r:*W_h_r,u_r:^(`p'+1)) 
-			invG_q_l  = cholinv(quadcross(R_q_l,W_b_l,R_q_l));	invG_q_r  = cholinv(quadcross(R_q_r,W_b_r,R_q_r))
-			invG_p_l  = cholinv(quadcross(R_p_l,W_h_l,R_p_l));	invG_p_r  = cholinv(quadcross(R_p_r,W_h_r,R_p_r)) 
+			invG_q_l  = rdrobust_cholinv(quadcross(R_q_l,W_b_l,R_q_l));	invG_q_r  = rdrobust_cholinv(quadcross(R_q_r,W_b_r,R_q_r))
+			invG_p_l  = rdrobust_cholinv(quadcross(R_p_l,W_h_l,R_p_l));	invG_p_r  = rdrobust_cholinv(quadcross(R_p_r,W_h_r,R_p_r)) 
 		
 		if (rank(invG_p_l)==. | rank(invG_p_r)==. | rank(invG_q_l)==. | rank(invG_q_r)==. ){
 		display("{err}Invertibility problem: check variability of running variable around cutoff. Try checking for mass points with option {cmd:masspoints(check)}.")
@@ -947,7 +947,7 @@ masspoints_found = 0
 			ZWY_p = ZWY_p_r + ZWY_p_l
 			if ("`covs_drop_coll'"=="0") gamma_p = cholinv(ZWZ_p)*ZWY_p
 			if ("`covs_drop_coll'"=="1") gamma_p =  invsym(ZWZ_p)*ZWY_p
-			if ("`covs_drop_coll'"=="2") gamma_p =    pinv(ZWZ_p)*ZWY_p
+			if ("`covs_drop_coll'"=="2") gamma_p = rdrobust_covs_coef(rdrobust_covs_net(D_l, R_p_l, W_h_l, invG_p_l) \ rdrobust_covs_net(D_r, R_p_r, W_h_r, invG_p_r), eZ_l \ eZ_r, W_h_l \ W_h_r)
 	
 			s_Y = (1 \  -gamma_p[,1])
 			

@@ -42,6 +42,48 @@ foreach bins in "1" "1 5" "5 1" {
     drop avg rdplot_*
 }
 
+* The number of bins does not depend on where the scores are or on their units.
+gen double far = x + 5000
+gen double gap = x + 5000*(x>=0)
+gen double big = 1e6*x
+foreach b in es esmvpr qs qsmvpr {
+    quietly rdplot y x, p(1) binselect(`b') hide
+    local bins "`e(J_star_l)' `e(J_star_r)'"
+    quietly rdplot y far, c(5000) p(1) binselect(`b') hide
+    assert "`e(J_star_l)' `e(J_star_r)'"=="`bins'"
+    quietly rdplot y big, p(1) binselect(`b') hide
+    assert "`e(J_star_l)' `e(J_star_r)'"=="`bins'"
+    * Quantile-spaced bins do not use the distance from the scores to the cutoff.
+    if inlist("`b'", "qs", "qsmvpr") {
+        quietly rdplot y gap, c(5000) p(1) binselect(`b') hide
+        assert "`e(J_star_l)' `e(J_star_r)'"=="`bins'"
+    }
+}
+
+* The polynomial fit does not depend on the units of the scores either.
+quietly rdplot y x, hide genvars
+rename rdplot_hat_y fit
+drop rdplot_*
+assert !missing(fit)
+foreach unit in 1e-5 1e5 1e7 {
+    gen double scaled = `unit'*x
+    quietly rdplot y scaled, hide genvars
+    assert reldif(rdplot_hat_y,fit)<1e-7
+    drop scaled rdplot_*
+}
+
+* With covariates, neither does it when only one side is in large units. The
+* weights undo the change in the 1/h of that side.
+gen double right = cond(x<0, x, 1e5*x)
+gen double wt = cond(x<0, 1, 1e5)
+quietly rdplot y x, covs(z) hide genvars
+rename rdplot_hat_y fit_z
+scalar gamma = el(e(coef_covs),1,1)
+drop rdplot_*
+quietly rdplot y right, covs(z) weights(wt) hide genvars
+assert reldif(rdplot_hat_y,fit_z)<1e-7
+assert reldif(el(e(coef_covs),1,1),gamma)<1e-7
+
 * Wider b cannot supply missing degrees of freedom at h.
 clear
 set obs 20
